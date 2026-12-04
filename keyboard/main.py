@@ -140,14 +140,12 @@ def _detach_console_for_gui() -> None:
 
 def _run_gui(cfg: dict) -> int:
     from overlay_ui import AppWindow
-    from status_sink import StatusSink
 
     _detach_console_for_gui()
     overlay_cfg = cfg.get("overlay") if isinstance(cfg.get("overlay"), dict) else {}
-    sink = StatusSink()
     runtime = MidiRuntime(
         cfg,
-        on_status=sink.write,
+        on_status=lambda _line: None,
         use_console_ctrl_handler=False,
         gui_raw_keyboard=True,
     )
@@ -160,7 +158,6 @@ def _run_gui(cfg: dict) -> int:
     app = AppWindow(
         runtime.controller,
         always_on_top=bool(overlay_cfg.get("always_on_top", False)),
-        status_sink=sink,
         on_quit=on_quit,
     )
     try:

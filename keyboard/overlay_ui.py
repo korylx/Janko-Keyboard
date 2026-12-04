@@ -10,8 +10,6 @@ from __future__ import annotations
 import sys
 from typing import Any, Callable
 
-from status_sink import StatusSink
-
 from overlay_model import (
     KEYS,
     LAYOUT_HEIGHT,
@@ -44,7 +42,6 @@ _ACTION = "#9ec8ff"
 _DOWN_TEXT = "#1a1208"
 _STATUS_FG = "#d0d0d0"
 _POLL_MS = 30
-_LOG_HEIGHT = 6
 _CONFIGURE_DEBOUNCE_MS = 20
 _COMBO_STYLE = "Overlay.TCombobox"
 
@@ -149,26 +146,20 @@ class AppWindow:
         controller: Any,
         *,
         always_on_top: bool = False,
-        status_sink: StatusSink | None = None,
         on_quit: Callable[[], None] | None = None,
     ) -> None:
         self._controller = controller
         self._always_on_top = bool(always_on_top)
-        self._status_sink = status_sink
         self._on_quit = on_quit
 
     def run(self) -> None:
         try:
             self._mainloop()
         except Exception as exc:  # noqa: BLE001 — UI must not kill MIDI silently
-            if self._status_sink is not None:
-                self._status_sink.write(f"App window stopped: {exc}")
-            else:
-                print(f"App window stopped: {exc}")
+            print(f"App window stopped: {exc}")
 
     def _mainloop(self) -> None:
         import tkinter as tk
-        from tkinter import scrolledtext
 
         root = tk.Tk()
         root.title("Linear QWERTY MIDI")
@@ -439,43 +430,6 @@ class AppWindow:
             pady=4,
         )
         status.pack(side="bottom", fill="x")
-        log_frame = tk.Frame(root, bg=_BG)
-        log_frame.pack(side="bottom", fill="x", padx=8, pady=(0, 4))
-        tk.Label(log_frame, text="Log", bg=_BG, fg=_STATUS_FG, anchor="w").pack(
-            side="top", fill="x"
-        )
-        log_text = scrolledtext.ScrolledText(
-            log_frame,
-            height=_LOG_HEIGHT,
-            bg=_KEY,
-            fg=_STATUS_FG,
-            insertbackground=_STATUS_FG,
-            wrap="word",
-            state="disabled",
-            highlightthickness=0,
-            bd=1,
-            relief="solid",
-        )
-        log_text.pack(side="top", fill="x")
-        _no_takefocus(log_text)
-        if self._status_sink is not None:
-            for line in self._status_sink.lines():
-                log_text.configure(state="normal")
-                log_text.insert("end", line + "\n")
-                log_text.configure(state="disabled")
-                log_text.see("end")
-
-        def append_log_lines() -> None:
-            if self._status_sink is None:
-                return
-            drained = list(self._status_sink.drain())
-            if not drained:
-                return
-            log_text.configure(state="normal")
-            for line in drained:
-                log_text.insert("end", line + "\n")
-            log_text.configure(state="disabled")
-            log_text.see("end")
 
         canvas = tk.Canvas(
             root,
@@ -588,7 +542,7 @@ class AppWindow:
             if prev and prev != overlay_hwnd:
                 user32.SetForegroundWindow(prev)
 
-        for widget in (root, canvas, controls, row1, row2, status, log_frame, log_text):
+        for widget in (root, canvas, controls, row1, row2, status):
             widget.bind("<Button-1>", on_overlay_pointer, add="+")
             widget.bind("<Button-3>", on_overlay_pointer, add="+")
 
@@ -620,7 +574,6 @@ class AppWindow:
 
         def tick() -> None:
             nonlocal signature
-            append_log_lines()
             try:
                 snap = self._controller.overlay_snapshot()
                 if snap.visible:

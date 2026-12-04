@@ -6,7 +6,7 @@ Context for AI agents working on this tree. **User-facing** setup and key maps l
 
 - **Windows-only** Python app: low-level keyboard/mouse hooks + optional hall-effect analog → **loopMIDI**.
 - **Not runnable in WSL** for real behavior (`main.py` exits on non-`win32`). Unit tests for pure logic run on Linux/macOS.
-- **Run (GUI):** `run.bat` or `py -3 main.py` from this folder (one Tk window + log). **Dev console:** `py -3 main.py --console`. Config: `config.json` beside `main.py` / the built `.exe` (shipped layout: `extended_janko`).
+- **Run (GUI):** `run.bat` or `py -3 main.py` from this folder (one Tk window). **Dev console:** `py -3 main.py --console` (status lines in terminal). Config: `config.json` beside `main.py` / the built `.exe` (shipped layout: `extended_janko`).
 - **Build (Windows):** `packaging\build.bat` runs `test_packaging_imports`, PyInstaller, `verify_dist` → `dist\LinearQwertyMidi\`. Module list: `packaging/pyinstaller_hiddenimports.py`. Windowed crashes → `LinearQwertyMidi-crash.log` beside the exe.
 
 ## Entry points
@@ -15,14 +15,14 @@ Context for AI agents working on this tree. **User-facing** setup and key maps l
 |------|------|
 | `main.py` | Argparse; GUI default; starts `MidiRuntime` + `AppWindow` or `--console` / `--send-test` |
 | `app_runtime.py` | Win32 message loop (~1 ms hall poll), hooks, raw input, cooperative `request_shutdown()` |
-| `status_sink.py` | Thread-safe log lines for the GUI |
+| `status_sink.py` | Thread-safe status buffer (console / future UI; unused in default GUI) |
 | `hook.py` | `KeyboardController`: LL hooks, arm/disarm, notes, sustain, modifiers, cleanup |
 | `keymap.py` | Layout name → VK→semitone offsets; `parse_arm_chord_vk()` |
 | `config.json` | Port, layout, hall_effect, velocity, `arm_chord_vk` (default `"a"`) |
 | `raw_mouse.py` | Hidden window + Raw Input (mouse + keyboard), `on_key` → hook |
 | `attackshark_analog.py` | Hall polling / travel (when `hall_effect.enabled`) |
 | `midi_out.py` | WinMM MIDI out |
-| `overlay_ui.py` (`AppWindow`) / `overlay_model.py` | Main window: keyboard map, controls, log (Scroll Lock toggles visibility) |
+| `overlay_ui.py` (`AppWindow`) / `overlay_model.py` | Main window: keyboard map and controls (Scroll Lock toggles map visibility) |
 
 `vendor/HallJoy/` is a **reference** vendor tree—do not treat as part of this app unless the task is explicitly about hall/analog integration.
 
@@ -64,7 +64,7 @@ python3 -m unittest test_hook_modifiers test_arm_chord_vk test_arrow_cc test_ext
 Hook integration and Caps behavior require **manual test on Windows** (GUI smoke):
 
 1. Launch app (exe or `py -3 main.py`) — one window, map visible if `overlay.enabled`.
-2. Arm/disarm (Ctrl+Shift+A); status line and log update.
+2. Arm/disarm (Ctrl+Shift+A); status line under the map updates.
 3. Hall board (if enabled): notes follow travel; no stuck notes on disarm.
 4. Scroll Lock hides/shows map; **closing the window** quits and releases MIDI/hooks.
 5. `py -3 main.py --send-test` still sends CC/pitch/note without the GUI.

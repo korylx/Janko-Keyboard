@@ -72,7 +72,7 @@ On disarm or quit, sustain is released and all notes are panicked.
 
 ## Keyboard map
 
-The app window draws a US ANSI compact keyboard. Each key shows its physical name and its current mapping. Note keys show the live pitch (`D3`, `F#4`), including transpose, the octave for the first keyboard, and hold-octave. Modifier keys show a short action (`−2 oct`, `Sustain`, `CC11`, `bend`). Keys that are down are highlighted. A **log** pane shows startup info and live MIDI/status lines. **Closing the window quits the application.**
+The app window draws a US ANSI compact keyboard. Each key shows its physical name and its current mapping. Note keys show the live pitch (`D3`, `F#4`), including transpose, the octave for the first keyboard, and hold-octave. Modifier keys show a short action (`−2 oct`, `Sustain`, `CC11`, `bend`). Keys that are down are highlighted. A one-line **status** under the map shows arm state, velocity, and octave holds. **Closing the window quits the application.**
 
 **Scroll Lock** shows or hides the map at any time, armed or not. That key is swallowed, so the DAW does not see it.
 

@@ -5,7 +5,6 @@ from __future__ import annotations
 # Local application modules (flat layout under keyboard/)
 APP_MODULES: tuple[str, ...] = (
     "app_runtime",
-    "status_sink",
     "overlay_ui",
     "overlay_model",
     "hook",
@@ -36,7 +35,6 @@ TK_MODULES: tuple[str, ...] = (
     "tkinter",
     "_tkinter",
     "tkinter.ttk",
-    "tkinter.scrolledtext",
     "tkinter.constants",
 )
 

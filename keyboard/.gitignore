@@ -16,7 +16,7 @@ htmlcov/
 # Local / secrets
 .env
 .env.*
-*.pem
+*.pema
 *.key
 credentials.json
 
