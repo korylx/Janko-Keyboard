@@ -11,18 +11,18 @@ Context for AI agents working on this tree. **User-facing** setup and key maps l
 
 ## Entry points
 
-| File | Role |
-|------|------|
-| `main.py` | Argparse; GUI default; starts `MidiRuntime` + `AppWindow` or `--console` / `--send-test` |
-| `app_runtime.py` | Win32 message loop (~1 ms hall poll), hooks, raw input, cooperative `request_shutdown()` |
-| `status_sink.py` | Thread-safe status buffer (console / future UI; unused in default GUI) |
-| `hook.py` | `KeyboardController`: LL hooks, arm/disarm, notes, sustain, modifiers, cleanup |
-| `keymap.py` | Layout name → VK→semitone offsets; `parse_arm_chord_vk()` |
-| `config.json` | Port, layout, hall_effect, velocity, `arm_chord_vk` (default `"a"`) |
-| `raw_mouse.py` | Hidden window + Raw Input (mouse + keyboard), `on_key` → hook |
-| `attackshark_analog.py` | Hall polling / travel (when `hall_effect.enabled`) |
-| `midi_out.py` | WinMM MIDI out |
-| `overlay_ui.py` (`AppWindow`) / `overlay_model.py` | Main window: keyboard map and controls (Scroll Lock toggles map visibility) |
+| File                                               | Role                                                                                     |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `main.py`                                          | Argparse; GUI default; starts `MidiRuntime` + `AppWindow` or `--console` / `--send-test` |
+| `app_runtime.py`                                   | Win32 message loop (~1 ms hall poll), hooks, raw input, cooperative `request_shutdown()` |
+| `status_sink.py`                                   | Thread-safe status buffer (console / future UI; unused in default GUI)                   |
+| `hook.py`                                          | `KeyboardController`: LL hooks, arm/disarm, notes, sustain, modifiers, cleanup           |
+| `keymap.py`                                        | Layout name → VK→semitone offsets; `parse_arm_chord_vk()`                                |
+| `config.json`                                      | Port, layout, hall_effect, velocity, `arm_chord_vk` (default `"a"`)                      |
+| `raw_mouse.py`                                     | Hidden window + Raw Input (mouse + keyboard), `on_key` → hook                            |
+| `attackshark_analog.py`                            | Hall polling / travel (when `hall_effect.enabled`)                                       |
+| `midi_out.py`                                      | WinMM MIDI out                                                                           |
+| `overlay_ui.py` (`AppWindow`) / `overlay_model.py` | Main window: keyboard map and controls (Scroll Lock toggles map visibility)              |
 
 `vendor/HallJoy/` is a **reference** vendor tree—do not treat as part of this app unless the task is explicitly about hall/analog integration.
 

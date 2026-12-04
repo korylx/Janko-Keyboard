@@ -60,9 +60,18 @@ goto :done
 
 :fail
 echo.
+echo Build FAILED.
+if /i not "%BUILD_BAT_NO_PAUSE%"=="1" (
+  echo Press any key to close...
+  pause >nul
+)
+endlocal
 exit /b 1
 
 :done
+if /i not "%BUILD_BAT_NO_PAUSE%"=="1" (
+  echo Press any key to close...
+  pause >nul
+)
 endlocal
-if /i not "%BUILD_BAT_NO_PAUSE%"=="1" pause
 exit /b 0
