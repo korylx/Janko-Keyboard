@@ -4,6 +4,7 @@
 /*
 !/.gitignore
 !/keyboard/
+!/README.md
 
 # Cursor / dev container (also under keyboard/ if copied)
 .cursor/
