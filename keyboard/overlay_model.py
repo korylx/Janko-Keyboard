@@ -2,7 +2,7 @@
 
 Drawing positions are a compact 75% keyboard (16 key-units wide). The text on
 each key comes from the active layout, root note, and live transpose / octave
-holds — the same helpers the hook uses — so a new ``LAYOUTS`` entry shows up
+holds — the same helpers the hook uses — so new layout presets in ``keymap`` show up
 without overlay changes.
 """
 
@@ -174,6 +174,7 @@ class OverlaySnapshot:
     arrow_lr_value: int | None = None
     arrow_ud_value: int | None = None
     bottom_rows_semitones: int = 0
+    true_janko: bool = False
     scale_light_enabled: bool = False
     scale_mode: str = "ionian"
     scale_tonic_pc: int = 0
@@ -267,12 +268,9 @@ def octave_zone_semitones(
     return 12
 
 
-def layout_keeps_daw_modifiers(layout: str) -> bool:
-    """MuseScore drops F7–F12, arrows, and Alt. Every other layout keeps them.
-
-    A future layout gets the normal modifiers unless the hook grows a new case.
-    """
-    return layout.strip().lower() != "musescore"
+def layout_keeps_daw_modifiers(_layout: str) -> bool:
+    """All supported layouts use the same DAW modifier keys while armed."""
+    return True
 
 
 def f_dual_semitone_offsets(
@@ -348,7 +346,7 @@ def _lower_hold(snapshot: OverlaySnapshot) -> int:
 
 def _live_midi(snapshot: OverlaySnapshot, vk: int) -> int | None:
     """Same pitch ``KeyboardController._natural_note`` would send for device 0."""
-    offsets = offsets_for(snapshot.layout)
+    offsets = offsets_for(snapshot.layout, true_janko=snapshot.true_janko)
     offsets = apply_bottom_rows_offset(
         offsets,
         snapshot.layout,

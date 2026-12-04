@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from keymap import LAYOUTS, VK_1, VK_A, VK_CAPITAL, VK_OEM_3, VK_TAB
+from keymap import VK_1, VK_A, VK_CAPITAL, VK_OEM_3, VK_TAB, layout_presets
 from overlay_model import (
     KEYS,
     KEY_BY_VK,
@@ -168,33 +168,6 @@ class ModifierLabelTests(unittest.TestCase):
         self.assertEqual(labels[VK_NEXT][1], "")
         self.assertEqual(labels[VK_SPACE][1], "Sustain")
 
-    def test_musescore_omits_f7_and_arrows(self) -> None:
-        score = key_labels(
-            make_snapshot(
-                layout="musescore",
-                root_note=48,
-                velocity_presets=(40, 55, 70, 85, 100, 115),
-            )
-        )
-        daw = key_labels(
-            make_snapshot(
-                layout="extended_janko",
-                velocity_presets=(40, 55, 70, 85, 100, 115),
-            )
-        )
-        self.assertEqual(score[VK_F7][1], "")
-        self.assertEqual(score[VK_LEFT][1], "")
-        self.assertEqual(score[VK_RIGHT][1], "")
-        self.assertEqual(score[VK_UP][1], "")
-        self.assertEqual(daw[VK_F7][1], "40")
-        hall = key_labels(make_snapshot(layout="extended_janko", hall_velocity=True))
-        self.assertEqual(hall[VK_F9][1], "\u22121")
-        self.assertEqual(hall[VK_F10][1], "+1")
-        self.assertEqual(daw[VK_LEFT][1], "+2 oct")
-        self.assertEqual(daw[VK_UP][1], "+oct")
-        self.assertEqual(daw[VK_RIGHT][1], "")
-        self.assertEqual(score[VK_F1][1], "8ve \u22121")
-
     def test_arrow_cc_mode_labels(self) -> None:
         labels = key_labels(
             make_snapshot(
@@ -223,7 +196,7 @@ class GeometryTests(unittest.TestCase):
         for y, width in rows.items():
             self.assertAlmostEqual(width, LAYOUT_WIDTH, places=6, msg=y)
         drawn = set(KEY_BY_VK)
-        for name, offsets in LAYOUTS.items():
+        for name, offsets in layout_presets().items():
             missing = [vk for vk in offsets if vk not in drawn]
             self.assertEqual(missing, [], name)
 

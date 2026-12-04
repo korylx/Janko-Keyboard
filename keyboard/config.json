@@ -3,11 +3,11 @@
   "root_note": 46,
   "bottom_rows_semitones": 2,
   "layout": "extended_janko",
+  "true_janko": false,
   "arm_chord_vk": "a",
   "start_armed": true,
   "channel": 0,
   "dual_channel": true,
-  "different_midi_channels_per_keyboard": false,
   "channel_high_rows": 1,
   "space_sustain_both": true,
   "mouse_cc_y": null,
@@ -40,9 +40,6 @@
     "board_id": 3123,
     "vid": 12625,
     "pid": 20521,
-    "poll_interval_ms": 0,
-    "travel_max_raw": 0,
-    "exchange_delay_ms": 0,
     "rest_raw": 12,
     "release_raw": 8,
     "release_confirm_ms": 20,
@@ -50,8 +47,6 @@
     "raw_note_on": true,
     "strike_window_ms": 3,
     "speed_raw_per_ms_full": 67,
-    "input_mode": "auto",
-    "log_interval_ms": 50,
     "log": false,
     "velocity": {
       "min": 30,
@@ -95,7 +90,6 @@
     "enabled": true,
     "fixed_bend": false,
     "direction": "down",
-    "semitones": 4,
     "channel": null,
     "deadzone": 0.2,
     "deadzone_raw": null,
@@ -138,19 +132,6 @@
     "deadzone_raw": null,
     "debug": false
   },
-  "lctrl_pitch": {
-    "enabled": false,
-    "direction": "down",
-    "binary": false,
-    "channel": null,
-    "deadzone": 0.2,
-    "deadzone_raw": null,
-    "debug": false
-  },
-  "octave_zones": {
-    "actuation_raw": 10,
-    "deep": 0.90
-  },
   "arrow_cc": {
     "lr_cc": 14,
     "ud_cc": 15,
@@ -162,29 +143,6 @@
     "deadzone_raw": null,
     "depth_exponent": 5,
     "depth_ratio": 1000,
-    "debug": false
-  },
-  "alt_pitch": {
-    "enabled": false
-  },
-  "fn_pitch": {
-    "enabled": false
-  },
-  "rctrl_pitch": {
-    "enabled": false,
-    "direction": "up",
-    "channel": null,
-    "deadzone": 0.0,
-    "deadzone_raw": null,
-    "debug": false
-  },
-  "win_pitch": {
-    "enabled": false,
-    "direction": "down",
-    "binary": false,
-    "channel": null,
-    "deadzone": 0.2,
-    "deadzone_raw": null,
     "debug": false
   },
   "f11_pitch": {

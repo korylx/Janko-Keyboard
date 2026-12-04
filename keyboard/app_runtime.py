@@ -14,7 +14,7 @@ from typing import Any, Callable
 from attackshark_analog import from_config as hall_reader_from_config
 from hook import KeyboardController
 from midi_out import MidiOut, list_outputs
-from raw_mouse import RawMouseListener, list_keyboards
+from raw_mouse import RawMouseListener
 
 PM_REMOVE = 0x0001
 WM_QUIT = 0x0012
@@ -29,45 +29,21 @@ CTRL_LOGOFF_EVENT = 5
 CTRL_SHUTDOWN_EVENT = 6
 
 
-def assign_keyboard_channels(
-    count: int,
-    channel: int,
-    high: int,
-    dual: bool,
-) -> tuple[list[tuple[int, int]], list[int]]:
-    slots: list[tuple[int, int]] = []
-    extra: list[int] = []
-    step = 2 if dual else 1
-    for i in range(count):
-        chord = (channel + i * step) % 16
-        lead = (high + i * step) % 16 if dual else high
-        slots.append((chord, lead))
-        extra.append(chord)
-        if dual:
-            extra.append(lead)
-    return slots, extra
-
-
 def log_startup_banner(
     cfg: dict,
     midi: MidiOut,
     *,
     dual_channel: bool,
     channel_high_rows: int,
-    kb_devices: list[tuple[int, str]],
-    per_keyboard: bool,
-    channel_slots: list[tuple[int, int]],
     channel: int,
     mouse_wheel_pitch: bool,
     wheel_cc_arg: int | None,
     emit: Callable[[str], None],
 ) -> None:
-    layout = str(cfg.get("layout", "column"))
-    musescore = layout.strip().lower() == "musescore"
+    layout = str(cfg.get("layout", "extended_janko"))
+    true_janko = bool(cfg.get("true_janko", False))
     root_note = int(cfg.get("root_note", 48))
-    root_key = (
-        "`" if layout.strip().lower() in ("extended_janko", "true_janko_extended") else "1"
-    )
+    root_key = "`" if layout.strip().lower() == "extended_janko" else "1"
     emit("MIDI outputs:")
     for index, name in list_outputs():
         emit(f"  {index}: {name}")
@@ -85,89 +61,62 @@ def log_startup_banner(
         "  Ctrl+Shift+A      Arm / disarm "
         f"(starts {'ON' if start_armed else 'OFF'})"
     )
-    emit(f"  Layout        {layout!r}  root_note={root_note} (MIDI for {root_key})")
-    if musescore:
+    tj = " true_janko" if true_janko else ""
+    emit(f"  Layout        {layout!r}{tj}  root_note={root_note} (MIDI for {root_key})")
+    emit(
+        "  Space         Sustain (CC 64) — or hall travel → CC 64 when space_pedal enabled"
+    )
+    emit("  Left Alt        Top rows −1 oct (unchanged)")
+    emit("  Left Ctrl       Top rows −2 oct (unchanged)")
+    emit("  Right Alt       Velocity delta when HE is off")
+    emit("  Right Ctrl      Hold bottom rows +1 oct (no depth zones)")
+    if bool((cfg.get("hall_effect") or {}).get("enabled", False)):
+        emit("  F11 / F12       Hall pitch bend down / up")
+    emit(
+        "  Arrows        Hold Left = bottom +2 oct; up/down = octave per keyboard "
+        "(no Right transpose)"
+    )
+    emit("                Transpose control; F9/F10 = transpose −1/+1 semitone")
+    emit("                Win+1 = transpose mode (default); Win+2 = hall-rate CC on arrows")
+    if bool(cfg.get("scale_fun_keys", layout.strip().lower() == "extended_janko")):
         emit(
-            "  MuseScore     Space = sustain; F1/F2 hold top 8ve below/above; "
-            "F3/F4 tap top oct; F5/F6 tap bottom oct"
+            "  Scale fun     Esc–F6 = keys 1–7 one 8ve down (1→Esc … 7→F6); RGB follows layout"
         )
+        emit(
+            "                Alt+F1 sticky −8ve on top row; F7/F8 top oct tap; F9/F10 bottom oct"
+        )
+        emit("                PgUp/PgDn fixed bend; F11/F12 CC; Del CC (see config)")
     else:
         emit(
-            "  Space         Sustain (CC 64) — or hall travel → CC 64 when space_pedal enabled"
+            "  Top rows: hold F1 8ve below / F2 8ve above; Alt+F1 = sticky −8ve always, F1 to exit"
         )
-        emit("  Left Alt        Top rows −1 oct (unchanged)")
-        emit("  Left Ctrl       Top rows −2 oct (unchanged)")
-        emit("  Right Alt       Velocity delta when HE is off")
-        emit("  Right Ctrl      Hold bottom rows +1 oct (no depth zones)")
-        if bool((cfg.get("hall_effect") or {}).get("enabled", False)):
-            emit("  F11 / F12       Hall pitch bend down / up")
+        emit("                LCtrl/LAlt −2/−1; F3/F4 tap ±1 oct")
         emit(
-            "  Arrows        Hold Left = bottom +2 oct; up/down = octave per keyboard "
-            "(no Right transpose)"
+            "  Bottom rows: hold RCtrl +1 oct or Left arrow +2 oct; tap F5/F6 ±1 oct (stack)"
         )
-        emit("                Transpose control; F9/F10 = transpose −1/+1 semitone")
-        emit("                Win+1 = transpose mode (default); Win+2 = hall-rate CC on arrows")
+    emit("  Fn lock if F-keys control brightness/volume.")
+    if bool((cfg.get("hall_effect") or {}).get("enabled", False)):
         if bool(cfg.get("scale_fun_keys", layout.strip().lower() == "extended_janko")):
-            emit(
-                "  Scale fun     Esc–F6 = keys 1–7 one 8ve down (1→Esc … 7→F6); RGB follows layout"
-            )
-            emit(
-                "                Alt+F1 sticky −8ve on top row; F7/F8 top oct tap; F9/F10 bottom oct"
-            )
-            emit("                PgUp/PgDn fixed bend; F11/F12 CC; Del CC (see config)")
+            emit("  Transpose     Map controls (F7–F12 remapped when scale_fun_keys)")
         else:
-            emit(
-                "  Top rows: hold F1 8ve below / F2 8ve above; Alt+F1 = sticky −8ve always, F1 to exit"
-            )
-            emit("                LCtrl/LAlt −2/−1; F3/F4 tap ±1 oct")
-            emit(
-                "  Bottom rows: hold RCtrl +1 oct or Left arrow +2 oct; tap F5/F6 ±1 oct (stack)"
-            )
-        emit("  Fn lock if F-keys control brightness/volume.")
-        if bool((cfg.get("hall_effect") or {}).get("enabled", False)):
-            if bool(cfg.get("scale_fun_keys", layout.strip().lower() == "extended_janko")):
-                emit("  Transpose     Map controls (F7–F12 remapped when scale_fun_keys)")
-            else:
-                emit("  Velocity      Tap F7–F8 for sticky presets (F9/F10 transpose; F11/F12 bend)")
-        else:
-            emit("  Velocity      Tap F7–F12 for sticky presets (see config velocity.presets)")
-        if dual_channel:
-            emit(
-                f"  Dual channel  number+Q → ch {midi.channel + 1}, "
-                f"A–Z letters → ch {channel_high_rows + 1} (not Tab/Caps/Shift notes)"
-            )
-        emit("  Mouse         Side buttons = row sustain (low / high); swap 4/5 in config if reversed")
-        if mouse_wheel_pitch:
-            emit("  Wheel         Pitch bend (snaps to center); middle-click latches bend")
-        elif wheel_cc_arg is not None:
-            emit(f"  Wheel         CC {wheel_cc_arg} (not pitch bend; see mouse_wheel_pitch in config)")
-        else:
-            emit("  Wheel         disabled (mouse_wheel_cc null)")
+            emit("  Velocity      Tap F7–F8 for sticky presets (F9/F10 transpose; F11/F12 bend)")
+    else:
+        emit("  Velocity      Tap F7–F12 for sticky presets (see config velocity.presets)")
+    if dual_channel:
+        emit(
+            f"  Dual channel  number+Q → ch {midi.channel + 1}, "
+            f"A–Z letters → ch {channel_high_rows + 1} (not Tab/Caps/Shift notes)"
+        )
+    emit("  Mouse         Side buttons = row sustain (low / high); swap 4/5 in config if reversed")
+    if mouse_wheel_pitch:
+        emit("  Wheel         Pitch bend (snaps to center); middle-click latches bend")
+    elif wheel_cc_arg is not None:
+        emit(f"  Wheel         CC {wheel_cc_arg} (not pitch bend; see mouse_wheel_pitch in config)")
+    else:
+        emit("  Wheel         disabled (mouse_wheel_cc null)")
     emit("  Scroll Lock   Show / hide keyboard map")
     emit("  Close window  Quit application")
     emit("")
-    if per_keyboard:
-        if not channel_slots:
-            emit(
-                "different_midi_channels_per_keyboard is true but Windows lists "
-                f"{len(kb_devices)} keyboard device(s); sharing channel {channel + 1}."
-            )
-        else:
-            if dual_channel:
-                daw_chs = ", ".join(f"{ch + 1}/{high + 1}" for ch, high in channel_slots)
-            else:
-                daw_chs = ", ".join(str(ch + 1) for ch, _high in channel_slots)
-            emit(f"Per-keyboard MIDI: {len(kb_devices)} devices → ch {daw_chs}")
-            emit(
-                "Keys are NOT swallowed. Focus another window, not Ableton, "
-                "or A/S/etc. will still hit the DAW."
-            )
-    elif len(kb_devices) > 1:
-        emit(
-            f"Windows lists {len(kb_devices)} keyboard devices; they share MIDI "
-            f"channel {channel + 1}. Set different_midi_channels_per_keyboard true "
-            "to split channels (keys will type into the focused window)."
-        )
 
 
 class MidiRuntime:
@@ -355,7 +304,7 @@ class MidiRuntime:
         emit = self._on_status
         cc_y_raw = cfg.get("mouse_cc_y", 11)
         cc_y = None if cc_y_raw in (None, "null") else int(cc_y_raw)
-        mouse_pitch_bend = bool(cfg.get("mouse_pitch_bend", True))
+        mouse_pitch_bend = bool(cfg.get("mouse_pitch_bend", False))
         mouse_wheel_pitch = bool(cfg.get("mouse_wheel_pitch", False))
         wheel_cc = cfg.get("mouse_wheel_cc", 1)
         wheel_cc_arg = None if wheel_cc in (None, "null") else int(wheel_cc)
@@ -364,14 +313,7 @@ class MidiRuntime:
         dual_channel = bool(cfg.get("dual_channel", False))
         channel_high_rows = int(cfg.get("channel_high_rows", 1))
         space_sustain_both = bool(cfg.get("space_sustain_both", True))
-        kb_devices = list_keyboards()
-        per_keyboard = bool(cfg.get("different_midi_channels_per_keyboard", False))
-        channel_slots: list[tuple[int, int]] = []
         extra: list[int] = [channel_high_rows] if dual_channel else []
-        if per_keyboard and len(kb_devices) >= 2:
-            channel_slots, extra = assign_keyboard_channels(
-                len(kb_devices), channel, channel_high_rows, dual_channel
-            )
 
         midi = MidiOut(cfg["port"], channel, extra_channels=extra or None)
         self._midi = midi
@@ -380,9 +322,6 @@ class MidiRuntime:
             midi,
             dual_channel=dual_channel,
             channel_high_rows=channel_high_rows,
-            kb_devices=kb_devices,
-            per_keyboard=per_keyboard,
-            channel_slots=channel_slots,
             channel=channel,
             mouse_wheel_pitch=mouse_wheel_pitch,
             wheel_cc_arg=wheel_cc_arg,
@@ -394,8 +333,7 @@ class MidiRuntime:
             emit("debug=true: printing every note-key down/up. Ghosted keys never show a down.")
             emit("")
 
-        layout = str(cfg.get("layout", "column"))
-        musescore = layout.strip().lower() == "musescore"
+        layout = str(cfg.get("layout", "extended_janko"))
         hall_cfg = cfg.get("hall_effect") or {}
         overlay_cfg = cfg.get("overlay") if isinstance(cfg.get("overlay"), dict) else {}
         scale_light_cfg = (
@@ -424,6 +362,7 @@ class MidiRuntime:
             on_status=emit,
             debug=debug,
             layout=layout,
+            true_janko=bool(cfg.get("true_janko", False)),
             mouse_cc_y=cc_y,
             mouse_pitch_bend=mouse_pitch_bend,
             mouse_sensitivity=float(cfg.get("mouse_sensitivity", 0.4)),
@@ -440,7 +379,6 @@ class MidiRuntime:
             dual_channel=dual_channel,
             channel_high_rows=channel_high_rows,
             space_sustain_both=space_sustain_both,
-            channel_slots=channel_slots,
             hall_analog=hall_reader,
             hall_effect=hall_cfg,
             aftertouch=cfg.get("aftertouch"),
@@ -453,12 +391,8 @@ class MidiRuntime:
             nav_keys=cfg.get("nav_keys"),
             space_pedal=cfg.get("space_pedal"),
             lctrl_cc=cfg.get("lctrl_cc"),
-            lctrl_pitch=cfg.get("lctrl_pitch"),
-            rctrl_pitch=cfg.get("rctrl_pitch") or cfg.get("fn_pitch"),
-            win_pitch=cfg.get("win_pitch"),
             f11_pitch=cfg.get("f11_pitch"),
             f12_pitch=cfg.get("f12_pitch"),
-            octave_zones=cfg.get("octave_zones"),
             arrow_cc=cfg.get("arrow_cc"),
             overlay_visible=bool(overlay_cfg.get("enabled", False)),
             arm_chord_vk=cfg.get("arm_chord_vk", "a"),
@@ -479,14 +413,13 @@ class MidiRuntime:
             scale_worker.start()
 
         controller.install()
-        if not musescore:
-            mouse = RawMouseListener(
-                controller.on_mouse_delta,
-                controller.on_mouse_wheel,
-                on_key=controller.on_raw_key,
-            )
-            self._mouse = mouse
-            controller.set_raw_input(mouse)
+        mouse = RawMouseListener(
+            controller.on_mouse_delta,
+            controller.on_mouse_wheel,
+            on_key=controller.on_raw_key,
+        )
+        self._mouse = mouse
+        controller.set_raw_input(mouse)
 
         self._runtime_tid = kernel32.GetCurrentThreadId()
         self._ready.set()

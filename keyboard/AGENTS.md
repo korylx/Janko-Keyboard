@@ -17,7 +17,7 @@ Context for AI agents working on this tree. **User-facing** setup and key maps l
 | `app_runtime.py`                                   | Win32 message loop (~1 ms hall poll), hooks, raw input, cooperative `request_shutdown()` |
 | `status_sink.py`                                   | Thread-safe status buffer (console / future UI; unused in default GUI)                   |
 | `hook.py`                                          | `KeyboardController`: LL hooks, arm/disarm, notes, sustain, modifiers, cleanup           |
-| `keymap.py`                                        | Layout name → VK→semitone offsets; `parse_arm_chord_vk()`                                |
+| `keymap.py`                                        | `extended_janko` / `janko` + `true_janko`; `parse_arm_chord_vk()`                        |
 | `config.json`                                      | Port, layout, hall_effect, velocity, `arm_chord_vk` (default `"a"`)                      |
 | `raw_mouse.py`                                     | Hidden window + Raw Input (mouse + keyboard), `on_key` → hook                            |
 | `attackshark_analog.py`                            | Hall polling / travel (when `hall_effect.enabled`)                                       |
@@ -31,8 +31,7 @@ Context for AI agents working on this tree. **User-facing** setup and key maps l
 1. **`WH_KEYBOARD_LL`** → `KeyboardController._low_level` → `_handle_key` (swallow = return `1` from hook).
 2. **Arm/disarm:** **Ctrl+Shift+** key from `arm_chord_vk` (default **A**), handled in `_handle_arm_chord_key` before the “disarmed pass-through” gate. **`start_armed`** (default **true**) sets initial `enabled`. **Caps is not the arm key**—it is a normal mapped note when armed.
 3. **Disarmed:** most keys pass through (`_handle_key` returns `False`); arm chord still swallowed on the arm VK.
-4. **Dual physical keyboards** (`different_midi_channels_per_keyboard` + ≥2 devices): `_filter` is true. Mapped note keys are often **passed through** the hook so Raw Input still gets `hDevice`, while logic runs in `_handle_key` or hook key-up backup. See `_filter_pass_through_raw_note` and `_low_level`.
-5. **Hall `raw_note_on`:** note **on** from analog/raw path; note **off** from hook key-up (`_hall_note_off_from_hook`) + watchdog. `GetAsyncKeyState` can lie when keys are swallowed—use `_hook_tracks_key_down` / `_key_switch_down_for_midi` where relevant.
+4. **Hall `raw_note_on`:** note **on** from analog/raw path; note **off** from hook key-up (`_hall_note_off_from_hook`) + watchdog. `GetAsyncKeyState` can lie when keys are swallowed—use `_hook_tracks_key_down` / `_key_switch_down_for_midi` where relevant.
 
 ## Shutdown / cleanup
 
@@ -44,7 +43,7 @@ Context for AI agents working on this tree. **User-facing** setup and key maps l
 
 1. **Never synthesize `VK_CAPITAL` key-ups** in `_restore_os_keyboard` (loop explicitly skips Caps). While armed, the OS often never saw Caps downs—injected Caps **desyncs Caps Lock** until reboot/sign-out.
 2. **Do not add “heal Caps”** via `keybd_event` / SendInput on quit—same failure mode; no reset utility is supported.
-3. **While armed**, Caps in `offsets` must be handled via `_handle_key` (not blind filter pass-through): `_filter_pass_through_raw_note` includes Caps and the arm VK.
+3. **While armed**, Caps in `offsets` must be handled via `_handle_key` (arm VK too).
 4. **Arm chord** must work **disarmed** (handled before `if not self.enabled: return False` for note keys)—implemented via `_handle_arm_chord_key` early in `_handle_key`.
 5. **Modifier key-ups:** generic `VK_SHIFT` / `VK_CONTROL` ups must resolve to left/right via `modifier_event_vks` (see `test_hook_modifiers.py`).
 6. **`_os_key_event`** uses **MapVirtualKey** scan codes, not scan `0`.
@@ -73,7 +72,7 @@ Hook integration and Caps behavior require **manual test on Windows** (GUI smoke
 ## Debugging tips
 
 - `main.py` / config: enable hook **`debug`** if present (prints `ll vk=… eat=…` in the GUI log or `--console`).
-- Stuck notes: hall raw path—check `_held_notes`, `_hall_note_off_from_hook`, filter pass-through key-up backup in `_low_level`.
+- Stuck notes: hall raw path—check `_held_notes`, `_hall_note_off_from_hook`.
 - Stuck Shift after arm: `_flush_modifiers_to_os` on toggle; Shift is a mapped note when armed.
 
 ## When changing behavior

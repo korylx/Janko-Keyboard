@@ -301,7 +301,8 @@ class KeyboardController:
         velocities: dict[str, int],
         on_status: Callable[[str], None] | None = None,
         debug: bool = False,
-        layout: str = "column",
+        layout: str = "extended_janko",
+        true_janko: bool = False,
         mouse_cc_y: int | None = 11,
         mouse_pitch_bend: bool = True,
         mouse_sensitivity: float = 0.4,
@@ -316,7 +317,6 @@ class KeyboardController:
         dual_channel: bool = False,
         channel_high_rows: int = 1,
         space_sustain_both: bool = True,
-        channel_slots: list[tuple[int, int]] | None = None,
         hall_analog: Any | None = None,
         hall_effect: dict | None = None,
         aftertouch: dict | None = None,
@@ -329,12 +329,8 @@ class KeyboardController:
         nav_keys: dict | None = None,
         space_pedal: dict | None = None,
         lctrl_cc: dict | None = None,
-        lctrl_pitch: dict | None = None,
-        rctrl_pitch: dict | None = None,
-        win_pitch: dict | None = None,
         f11_pitch: dict | None = None,
         f12_pitch: dict | None = None,
-        octave_zones: dict | None = None,
         arrow_cc: dict | None = None,
         overlay_visible: bool = False,
         arm_chord_vk: object | None = None,
@@ -348,8 +344,9 @@ class KeyboardController:
         self.midi = midi
         self.root_note = root_note
         self.layout = layout.strip().lower()
+        self.true_janko = bool(true_janko)
         self.bottom_rows_semitones = int(bottom_rows_semitones)
-        base_offsets = offsets_for(self.layout)
+        base_offsets = offsets_for(self.layout, true_janko=self.true_janko)
         self.offsets = apply_bottom_rows_offset(
             base_offsets,
             self.layout,
@@ -361,8 +358,6 @@ class KeyboardController:
         self._velocity_mode = self._velocity_model.mode
         he = dict(hall_effect or {})
         self._hall_enabled = bool(he.get("enabled", False))
-        # Kept so older configs still load. Win, Fn, LCtrl, and RCtrl are not pitch keys.
-        del lctrl_pitch, rctrl_pitch, win_pitch, octave_zones
         self._hall_log = bool(he.get("log", False)) or debug
         self._hall_log_last = 0.0
         self._hall_log_interval_s = max(0.02, float(he.get("log_interval_ms", 50)) / 1000.0)
@@ -407,7 +402,7 @@ class KeyboardController:
             self._scale_fun_keys = self.layout == "extended_janko"
         else:
             self._scale_fun_keys = bool(scale_fun_keys)
-        sf_layout = self._scale_fun_keys and not self._is_musescore()
+        sf_layout = self._scale_fun_keys
         self._hall_cc_bindings: list[_HallCcBinding] = []
         cc_rows: list[tuple[dict | None, int, int]] = [
             (del_cc, VK_DELETE, 11),
@@ -552,9 +547,6 @@ class KeyboardController:
             raise ValueError("channel_high_rows must be 0-15")
         self.channel_high_rows = int(channel_high_rows)
         self.space_sustain_both = bool(space_sustain_both)
-        self._pending_channels: list[tuple[int, int]] = list(channel_slots or [])
-        self._device_map: dict[int, tuple[int, int]] = {}
-        self._filter = len(self._pending_channels) >= 2
         self._raw = None
         self._last_toggle = 0.0
         # RLock: _low_level holds this across _handle_key (F9/F10 call nudge_transpose).
@@ -594,14 +586,11 @@ class KeyboardController:
         self._mouse_proc = LowLevelMouseProc(self._low_level_mouse)
         self._installed = False
 
-    def _is_musescore(self) -> bool:
-        return self.layout == "musescore"
-
     def _scale_fun_keys_active(self) -> bool:
-        return self.enabled and self._scale_fun_keys and not self._is_musescore()
+        return self.enabled and self._scale_fun_keys
 
     def on_mouse_delta(self, dx: int, dy: int) -> None:
-        if self._is_musescore() or not self.enabled:
+        if not self.enabled:
             return
         if self.mouse_pitch_bend and dx:
             self._pitch = apply_delta(
@@ -623,7 +612,7 @@ class KeyboardController:
                     self.on_status(f"  mouse up    CC{self.mouse_cc_y}={up}")
 
     def on_mouse_wheel(self, wheel_delta: int) -> None:
-        if self._is_musescore() or not self.enabled:
+        if not self.enabled:
             return
         notches = wheel_notches(wheel_delta)
         if self.mouse_wheel_pitch:
@@ -712,7 +701,7 @@ class KeyboardController:
         )
 
     def _sample_hold_delta_for_vk(self, vk: int) -> int:
-        if self._is_musescore() or self._hall_enabled:
+        if self._hall_enabled:
             return 0
         if self._lalt or self._ralt:
             return self._hold_delta(self._lalt, self._ralt)
@@ -999,7 +988,7 @@ class KeyboardController:
 
     def _top_modifier_down(self) -> tuple[bool, bool]:
         """Left Ctrl −2 oct and Left Alt −1 oct on top hand (key-down only)."""
-        if not self.enabled or self._is_musescore():
+        if not self.enabled:
             return False, False
         return self._lctrl, self._lalt
 
@@ -1162,12 +1151,12 @@ class KeyboardController:
             self.midi.note_off(n2, channel=ch)
 
     def _rctrl_zone_semitones(self) -> int:
-        if not self.enabled or self._is_musescore():
+        if not self.enabled:
             return 0
         return 12 if self._rctrl else 0
 
     def _left_arrow_semitones(self) -> int:
-        if not self.enabled or self._is_musescore():
+        if not self.enabled:
             return 0
         return 24 if self._left_arrow else 0
 
@@ -1261,14 +1250,13 @@ class KeyboardController:
         self._hook = user32.SetWindowsHookExW(WH_KEYBOARD_LL, self._proc, handle, 0)
         if not self._hook:
             raise ctypes.WinError(ctypes.get_last_error())
-        if not self._is_musescore():
-            self._mouse_hook = user32.SetWindowsHookExW(
-                WH_MOUSE_LL, self._mouse_proc, handle, 0
-            )
-            if not self._mouse_hook:
-                user32.UnhookWindowsHookEx(self._hook)
-                self._hook = None
-                raise ctypes.WinError(ctypes.get_last_error())
+        self._mouse_hook = user32.SetWindowsHookExW(
+            WH_MOUSE_LL, self._mouse_proc, handle, 0
+        )
+        if not self._mouse_hook:
+            user32.UnhookWindowsHookEx(self._hook)
+            self._hook = None
+            raise ctypes.WinError(ctypes.get_last_error())
         self._installed = True
         self._emit_status()
 
@@ -1522,15 +1510,10 @@ class KeyboardController:
         return self._lalt or self._ralt
 
     def _octave_status(self) -> str:
-        if not self._filter or not self._octave:
-            octs = self._octave.get(0, 0)
-            if not octs:
-                return ""
-            return f" oct={octs // 12:+d}"
-        parts = [f"{i}:{n // 12:+d}" for i, n in sorted(self._octave.items()) if n]
-        if not parts:
+        octs = self._octave.get(0, 0)
+        if not octs:
             return ""
-        return f" oct={' '.join(parts)}"
+        return f" oct={octs // 12:+d}"
 
     def _natural_note(self, vk: int, device: int = 0) -> int | None:
         return midi_note(
@@ -1658,14 +1641,6 @@ class KeyboardController:
         ctrl, shift = self._modifier_keys_down_keyboard_state()
         return ctrl and shift
 
-    def _filter_pass_through_raw_note(self, vk: int) -> bool:
-        """Keys that must enter _handle_key even in filter pass-through mode."""
-        if vk == self._arm_chord_vk:
-            return True
-        if vk == VK_SPACE and self._hall_cc_for_vk(VK_SPACE) is not None:
-            return True
-        return vk == VK_CAPITAL and self.enabled and vk in self.offsets
-
     def _handle_arm_chord_key(
         self, vk: int, flags: int, is_up: bool, device: int
     ) -> bool | None:
@@ -1697,19 +1672,7 @@ class KeyboardController:
             return False
         return canonical_modifier_vk(vk, flags) == VK_RCONTROL
 
-    def _map_device(self, hid: int) -> None:
-        if hid in self._device_map:
-            return
-        if self._pending_channels:
-            self._device_map[hid] = self._pending_channels.pop(0)
-            return
-        self._device_map[hid] = (self.midi.channel, self.channel_high_rows)
-
-    def _device_channels(self, device: int) -> tuple[int, int]:
-        if self._filter:
-            mapped = self._device_map.get(device)
-            if mapped:
-                return mapped
+    def _device_channels(self, _device: int) -> tuple[int, int]:
         return (self.midi.channel, self.channel_high_rows)
 
     def _channel_for_vk(self, vk: int, device: int = 0) -> int:
@@ -1936,7 +1899,7 @@ class KeyboardController:
                 info = ctypes.cast(lParam, ctypes.POINTER(MSLLHOOKSTRUCT)).contents
                 xbtn = (int(info.mouseData) >> 16) & 0xFFFF
                 which = 4 if xbtn == XBUTTON1 else 5 if xbtn == XBUTTON2 else 0
-                if which and self.enabled and not self._is_musescore():
+                if which and self.enabled:
                     down = wParam != WM_XBUTTONUP
                     if which == self._xbtn_low:
                         self._set_pedal(True, down)
@@ -1961,22 +1924,7 @@ class KeyboardController:
             if bool(flags & LLKHF_INJECTED):
                 return user32.CallNextHookEx(self._hook, nCode, wParam, lParam)
             with self._lock:
-                # Pass note/space/arrow through so Raw Input still sees hDevice.
-                if self._filter and self.enabled and self._raw_note_vk(vk):
-                    if self._filter_pass_through_raw_note(vk):
-                        eat = self._ingest_key(vk, flags, is_up, 0)
-                    else:
-                        eat = False
-                        if (
-                            is_up
-                            and self._hall_uses_raw_note_on()
-                            and vk in self.offsets
-                        ):
-                            for dev, held_vk in list(self._held_notes.keys()):
-                                if held_vk == vk:
-                                    self._hall_note_off_from_hook(vk, dev)
-                else:
-                    eat = self._ingest_key(vk, flags, is_up, 0)
+                eat = self._ingest_key(vk, flags, is_up, 0)
                 if self.debug and (eat or (self.enabled and vk in self.offsets)):
                     self.on_status(
                         f"  ll vk={vk:#x} up={is_up} eat={int(bool(eat))}"
@@ -1990,23 +1938,13 @@ class KeyboardController:
                 pass
         return user32.CallNextHookEx(self._hook, nCode, wParam, lParam)
 
-    def _raw_note_vk(self, vk: int) -> bool:
-        return vk in self.offsets or vk in (
-            VK_SPACE,
-            VK_LEFT,
-            VK_RIGHT,
-            VK_UP,
-            VK_DOWN,
-        )
-
     def on_raw_key(self, device: int, vk: int, is_up: bool, ext_flags: int) -> None:
-        if not self._filter and not self._gui_raw_keyboard:
+        if not self._gui_raw_keyboard:
             return
         flags = int(ext_flags)
         if is_up:
             flags |= LLKHF_UP
         with self._lock:
-            self._map_device(device)
             if self.debug:
                 self.on_status(f"  raw vk={vk:#x} up={is_up} dev={device}")
             self._ingest_key(vk, flags, is_up, device)
@@ -2227,9 +2165,8 @@ class KeyboardController:
                 "mode": self._scale_mode,
                 "tonic_pc": self._scale_tonic_pc,
                 "bottom_rows_semitones": self.bottom_rows_semitones,
-                "scale_fun_keys": bool(
-                    self._scale_fun_keys and not self._is_musescore()
-                ),
+                "scale_fun_keys": bool(self._scale_fun_keys),
+                "true_janko": bool(self.true_janko),
             }
 
     def _vk_physical_down(self, vk: int) -> bool:
@@ -2271,6 +2208,7 @@ class KeyboardController:
                 visible=self.overlay_visible,
                 armed=self.enabled,
                 layout=self.layout,
+                true_janko=self.true_janko,
                 root_note=self.root_note,
                 bottom_rows_semitones=self.bottom_rows_semitones,
                 transpose=self._transpose,
@@ -2317,9 +2255,7 @@ class KeyboardController:
                 scale_mode=self._scale_mode,
                 scale_tonic_pc=self._scale_tonic_pc,
                 scale_light_message=self._scale_light_message,
-                scale_fun_keys=bool(
-                    self._scale_fun_keys and not self._is_musescore()
-                ),
+                scale_fun_keys=bool(self._scale_fun_keys),
                 pgup_bend=self._nav_action.get(VK_PRIOR)
                 in ("pitch", "pitch_up", "pitch_down"),
                 f11_cc=self._overlay_cc_number(VK_F1 + 10),
@@ -2436,8 +2372,6 @@ class KeyboardController:
                 return self._handle_scale_fun_note(VK_ESCAPE, is_up, device)
             return self._handle_escape(is_up)
         if self._is_left_alt(vk, flags) or self._is_right_alt(vk, flags):
-            if self._is_musescore():
-                return False
             return self._handle_alt(vk, flags, is_up)
         if not self.enabled:
             return False
@@ -2465,11 +2399,6 @@ class KeyboardController:
                     ate = self._handle_mapped_note(target, is_up, device) or ate
             if ate:
                 return True
-        if self._is_musescore():
-            if VK_F1 + 6 <= vk <= VK_F12:
-                return False
-            if vk in (VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN):
-                return False
         if self._scale_fun_keys_active() and VK_F1 <= vk <= VK_F12:
             if vk == VK_F1 and self._handle_f1_key(is_up):
                 return True
@@ -2527,8 +2456,6 @@ class KeyboardController:
         return True
 
     def _handle_escape(self, is_up: bool) -> bool:
-        if self._is_musescore():
-            return False
         return self.enabled
 
     def _handle_nav_key(self, vk: int, is_up: bool) -> bool:
@@ -2614,8 +2541,6 @@ class KeyboardController:
         return False
 
     def _handle_function_key(self, vk: int, is_up: bool) -> bool:
-        if self._is_musescore() and vk >= VK_F1 + 6:
-            return False
         sf = self._scale_fun_keys_active()
         if vk == VK_F1 and not sf:
             if self._handle_f1_key(is_up):
@@ -3181,17 +3106,6 @@ class KeyboardController:
             and self._hall_reader_ready()
         ):
             return self._handle_hall_cc(VK_SPACE, is_up)
-        if self._filter:
-            if is_up:
-                if device in self._space_devices:
-                    self._space_devices.discard(device)
-                    self._emit_device_space(device)
-                return True
-            if device in self._space_devices:
-                return True
-            self._space_devices.add(device)
-            self._emit_device_space(device)
-            return True
         if is_up:
             if self._space:
                 self._space = False
@@ -3216,18 +3130,6 @@ class KeyboardController:
             )
         self._space_sustain_engaged = self._space_midi_sustain_active()
         return True
-
-    def _emit_device_space(self, device: int) -> None:
-        chord, high = self._device_channels(device)
-        space = device in self._space_devices
-        chord_down = space or (chord == self.midi.channel and self._pedal_low)
-        self.midi.sustain(chord_down, chord)
-        if self.dual_channel:
-            lead_down = (space and self.space_sustain_both) or (
-                high == self.channel_high_rows and self._pedal_high
-            )
-            self.midi.sustain(lead_down, high)
-        self._sync_space_sustain_latch()
 
     def _handle_note(
         self,

@@ -53,6 +53,7 @@ def build_scale_rgb_blob(
     mode: str = "ionian",
     transpose: int = 0,
     bottom_rows_semitones: int = 0,
+    true_janko: bool = False,
     color_in: tuple[int, int, int] = COLOR_IN,
     color_out: tuple[int, int, int] = COLOR_OUT,
     color_tonic: tuple[int, int, int] = COLOR_TONIC,
@@ -61,7 +62,7 @@ def build_scale_rgb_blob(
 ) -> bytearray:
     """384-byte buffer (128 slots). Gen2 upload uses the first 378 bytes."""
     scale = pitch_classes_in_scale(tonic_pc, mode)
-    offsets = offsets_for(layout)
+    offsets = offsets_for(layout, true_janko=true_janko)
     offsets = apply_bottom_rows_offset(offsets, layout, bottom_rows_semitones)
     fun_row: tuple[int | None, ...] | None = None
     if scale_fun_keys:
@@ -142,9 +143,10 @@ def static_midi_for_vk(
     transpose: int = 0,
     octave: int = 0,
     bottom_rows_semitones: int = 0,
+    true_janko: bool = False,
 ) -> int | None:
     """Layout pitch without hold modifiers (plan: static scale highlight)."""
-    offsets = offsets_for(layout)
+    offsets = offsets_for(layout, true_janko=true_janko)
     offsets = apply_bottom_rows_offset(offsets, layout, bottom_rows_semitones)
     return midi_note(vk, root_note, offsets, transpose + octave)
 
@@ -160,11 +162,12 @@ def overlay_scale_fills(
     bottom_rows_semitones: int = 0,
     overlay_tonic: str = OVERLAY_TONIC,
     scale_fun_keys: bool = False,
+    true_janko: bool = False,
 ) -> dict[int, str]:
     """VK → fill hex for in/out scale keys; omits non-note keys."""
     scale = pitch_classes_in_scale(tonic_pc, mode)
     tonic = tonic_pc % 12
-    offsets = offsets_for(layout)
+    offsets = offsets_for(layout, true_janko=true_janko)
     offsets = apply_bottom_rows_offset(offsets, layout, bottom_rows_semitones)
     shift = transpose + octave
     fun_row: tuple[int | None, ...] | None = None

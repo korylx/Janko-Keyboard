@@ -1,4 +1,4 @@
-"""US QWERTY virtual-key codes -> MIDI offsets from root_note (key `1`)."""
+"""US QWERTY virtual-key codes -> MIDI offsets from root_note (key `1` or grave)."""
 
 from __future__ import annotations
 
@@ -122,21 +122,29 @@ LOWER_HAND_OCTAVE_VKS = frozenset(
     _A + _Z + [VK_CAPITAL, VK_LSHIFT, VK_RSHIFT, VK_RETURN]
 )
 
+LAYOUT_NAMES = frozenset({"extended_janko", "janko"})
+
+
+def _normalize_layout(layout: str) -> str:
+    key = layout.strip().lower()
+    if key not in LAYOUT_NAMES:
+        known = ", ".join(sorted(LAYOUT_NAMES))
+        raise ValueError(
+            f"Unknown layout {layout!r}. Use one of: {known} and set true_janko in config."
+        )
+    return key
+
 
 def upper_octave_shift_vks_for(layout: str) -> frozenset[int]:
-    key = layout.strip().lower()
+    key = _normalize_layout(layout)
     if key == "extended_janko":
-        return UPPER_HAND_OCTAVE_VKS
-    if key == "true_janko_extended":
         return UPPER_HAND_OCTAVE_VKS
     return LOW_ROW_VKS
 
 
 def lower_octave_shift_vks_for(layout: str) -> frozenset[int]:
-    key = layout.strip().lower()
+    key = _normalize_layout(layout)
     if key == "extended_janko":
-        return LOWER_HAND_OCTAVE_VKS
-    if key == "true_janko_extended":
         return LOWER_HAND_OCTAVE_VKS
     return HIGH_ROW_VKS
 
@@ -167,11 +175,8 @@ def _extended_janko_offsets() -> dict[int, int]:
     return offsets
 
 
-def _true_janko_extended_offsets() -> dict[int, int]:
-    """Same top hand as extended_janko; bottom hand −12 semitones and +2 (whole tone).
-
-    With root on grave (C3): Caps = D3 (unison 1), A = E3, …
-    """
+def _extended_janko_true_offsets() -> dict[int, int]:
+    """Same top hand as extended_janko; bottom hand −12 semitones and +2 (whole tone)."""
     top = _extended_janko_offsets()
     bottom_delta = -10  # −1 oct + whole tone
     offsets = dict(top)
@@ -200,21 +205,8 @@ def _four_row_janko_offsets(bottom_hand_semitones: int) -> dict[int, int]:
     return offsets
 
 
-def _janko_offsets() -> dict[int, int]:
-    """Whole-tone rows; A/Z one octave (+12) above number/Q."""
-    return _four_row_janko_offsets(12)
-
-
-def _musescore_offsets() -> dict[int, int]:
-    """Four-row extended_janko spacing; bottom hand +12 (a unison 7 above 1)."""
-    return _four_row_janko_offsets(12)
-
-
-def _repeating_janko_offsets() -> dict[int, int]:
-    """Janko whole-tone rows, but A/Z copy number/Q instead of sitting two octaves up.
-
-    `asdfg` = `12345`, `qwert` = `zxcvb`. Q/Z stay +1 semitone vs number/A.
-    """
+def _janko_true_offsets() -> dict[int, int]:
+    """Four-row Janko with A/Z copying number/Q pitches."""
     number = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22]
     q = [n + 1 for n in number]
     a = number[: len(_A)]
@@ -227,69 +219,26 @@ def _repeating_janko_offsets() -> dict[int, int]:
         (_Z, z),
     ):
         if len(keys) != len(values):
-            raise RuntimeError("repeating_janko row length mismatch")
+            raise RuntimeError("janko true row length mismatch")
         offsets.update(zip(keys, values))
     return offsets
 
 
-_MAJOR = [0, 2, 4, 5, 7, 9, 11]  # C D E F G A B
+def offsets_for(layout: str, *, true_janko: bool = False) -> dict[int, int]:
+    key = _normalize_layout(layout)
+    if key == "extended_janko":
+        return (
+            _extended_janko_true_offsets()
+            if true_janko
+            else _extended_janko_offsets()
+        )
+    if true_janko:
+        return _janko_true_offsets()
+    return _four_row_janko_offsets(12)
 
 
-def _scale_offset(index: int) -> int:
-    octaves, degree = divmod(index, len(_MAJOR))
-    return 12 * octaves + _MAJOR[degree]
-
-
-def _diatonic_offsets() -> dict[int, int]:
-    """C-major diatonic. 1=C … 7=B, 8=next C. q is that same C as 8.
-
-    Each lower row starts on the previous row's 8th key (the repeated C).
-    """
-    starts = [0, 7, 14, 21]
-    rows = (_NUMBER, _Q, _A, _Z)
-    offsets: dict[int, int] = {}
-    for start, row in zip(starts, rows):
-        for i, vk in enumerate(row):
-            offsets[vk] = _scale_offset(start + i)
-    return offsets
-
-
-def _column_offsets() -> dict[int, int]:
-    """Columns 1qaz, 2wsx, ... Down = +1 semitone, right = +4 (major third).
-
-    With root_note 36 (C2): 1 = C2, 4 = C3. Major scale: 1 a 2 w x e c 4.
-    """
-    rows = (_NUMBER, _Q, _A, _Z)
-    offsets: dict[int, int] = {}
-    width = max(len(row) for row in rows)
-    for col in range(width):
-        base = col * 4
-        for down, row in enumerate(rows):
-            if col < len(row):
-                offsets[row[col]] = base + down
-    return offsets
-
-
-LAYOUTS = {
-    "janko": _janko_offsets(),
-    "musescore": _musescore_offsets(),
-    "extended_janko": _extended_janko_offsets(),
-    "true_janko_extended": _true_janko_extended_offsets(),
-    "repeating_janko": _repeating_janko_offsets(),
-    "column": _column_offsets(),
-    "diatonic": _diatonic_offsets(),
-}
-
-# Back-compat alias (janko)
-OFFSETS = LAYOUTS["janko"]
-
-
-def offsets_for(layout: str) -> dict[int, int]:
-    key = layout.strip().lower()
-    if key not in LAYOUTS:
-        known = ", ".join(sorted(LAYOUTS))
-        raise ValueError(f"Unknown layout {layout!r}. Use one of: {known}")
-    return LAYOUTS[key]
+# Back-compat alias (classic janko, not true)
+OFFSETS = offsets_for("janko", true_janko=False)
 
 
 def apply_bottom_rows_offset(
@@ -297,8 +246,11 @@ def apply_bottom_rows_offset(
     layout: str,
     semitones: int,
 ) -> dict[int, int]:
-    """Shift bottom-hand keys (a–z, Caps…RShift on extended layouts) by ``semitones``."""
+    """Shift bottom-hand keys (a–z, Caps…RShift on extended) by ``semitones``."""
     if not semitones:
+        return offsets
+    key = _normalize_layout(layout)
+    if key != "extended_janko":
         return offsets
     out = dict(offsets)
     for vk in lower_octave_shift_vks_for(layout):
@@ -341,3 +293,13 @@ def midi_note(
     if note < 0 or note > 127:
         return None
     return note
+
+
+def layout_presets() -> dict[str, dict[int, int]]:
+    """Named offset tables for overlay/tests (spread/compact × extended/janko)."""
+    return {
+        "extended_janko": offsets_for("extended_janko", true_janko=False),
+        "extended_janko_true": offsets_for("extended_janko", true_janko=True),
+        "janko": offsets_for("janko", true_janko=False),
+        "janko_true": offsets_for("janko", true_janko=True),
+    }

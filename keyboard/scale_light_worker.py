@@ -123,6 +123,7 @@ class ScaleLightWorker:
             params.get("transpose"),
             params.get("bottom_rows_semitones"),
             params.get("scale_fun_keys"),
+            params.get("true_janko"),
         )
 
     def _do_upload(self) -> tuple[bool, bool]:
@@ -156,6 +157,7 @@ class ScaleLightWorker:
             color_out=color_out,
             color_tonic=color_tonic,
             scale_fun_keys=bool(params.get("scale_fun_keys")),
+            true_janko=bool(params.get("true_janko")),
         )
         blob_hash = hashlib.sha256(bytes(blob)).digest()
         fp_at_start = self._params_fingerprint(params)
