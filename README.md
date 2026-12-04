@@ -160,8 +160,10 @@ With **`true_janko`: true** on janko, **`asdfg`** matches **`12345`** pitches an
 
 Additional hall tuning keys (`strike_window_ms`, `input_mode`, `poll_interval_ms`, etc.) are read from config if present; defaults live in code. **Diagnose (Windows):** `py -3 attackshark_analog.py --bench-key 0x31 --seconds 10`. Unit tests (no hardware): `py -3 test_hall_single_key.py`.
 | `hall_effect.velocity.min` / `max` | Strike MIDI velocity floor/ceiling |
-| `hall_effect.velocity.speed_weight` / `depth_weight` | Blend fast press vs depth past actuation (renormalized; default **0.55 / 0.45**) |
-| `hall_effect.velocity.deadzone` / `curve` | Strike velocity mapping only |
+| `hall_effect.velocity.min` / `max` / `speed_raw_per_ms_full` | Map mean stroke speed → MIDI (depth at note-on is not used) |
+| `hall_effect.velocity.deadzone` / `curve` | Strike speed mapping curve |
+| `hall_effect.strike.stroke_max_ms` | Motion-anchored cap (default **200** ms); mean speed from motion onset to note-on |
+| `hall_effect.strike.calibration` | Optional GUI remap: softest/hardest strikes → `midi_soft` / `midi_hard`. **Off by default.** |
 | `aftertouch.enabled` | Polyphonic aftertouch from travel while keys are held (needs `hall_effect.enabled`) |
 | `aftertouch.min_change` | Minimum pressure change before sending aftertouch (default **2**) |
 | `aftertouch.deadzone` | Normalized deadzone on 0..1 span after raw floor (default **0.2**, same idea as `del_cc`) |

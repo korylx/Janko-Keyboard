@@ -402,6 +402,8 @@ class MidiRuntime:
             gui_raw_keyboard=self._gui_raw_keyboard,
         )
         self.controller = controller
+        self._cfg = cfg
+        controller.bind_config_storage(cfg, resolve_config_path())
 
         from scale_light_worker import ScaleLightWorker, scale_light_from_config
 

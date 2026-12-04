@@ -186,6 +186,12 @@ class OverlaySnapshot:
     nav_delete_action: str = "expression"
     nav_pgup_action: str = "pitch"
     nav_pgdn_action: str = "pitch"
+    strike_cal_enabled: bool = False
+    strike_cal_midi_soft: int = 45
+    strike_cal_midi_hard: int = 108
+    strike_cal_signal_soft: float = 0.0
+    strike_cal_signal_hard: float = 50.0
+    strike_cal_hint: str = ""
 
 
 def make_snapshot(**overrides: object) -> OverlaySnapshot:

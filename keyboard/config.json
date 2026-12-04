@@ -25,7 +25,14 @@
     "mode": "humanize",
     "left_alt": -24,
     "right_alt": 24,
-    "presets": [40, 55, 70, 85, 100, 115],
+    "presets": [
+      40,
+      55,
+      70,
+      85,
+      100,
+      115
+    ],
     "humanize": {
       "mean": 80,
       "sd": 25,
@@ -43,18 +50,28 @@
     "rest_raw": 12,
     "release_raw": 8,
     "release_confirm_ms": 20,
-    "actuation_raw": 200,
+    "actuation_raw": 150,
     "raw_note_on": true,
-    "strike_window_ms": 3,
+    "strike_window_ms": 12,
     "speed_raw_per_ms_full": 67,
     "log": false,
     "velocity": {
       "min": 30,
       "max": 127,
-      "speed_weight": 0.55,
-      "depth_weight": 0.45,
+      "speed_weight": 1.0,
+      "depth_weight": 0.0,
       "deadzone": 0.02,
       "curve": "linear"
+    },
+    "strike": {
+      "stroke_max_ms": 200,
+      "calibration": {
+        "enabled": true,
+        "midi_soft": 15,
+        "midi_hard": 127,
+        "signal_soft": 0.884,
+        "signal_hard": 87.76
+      }
     }
   },
   "aftertouch": {
@@ -177,9 +194,21 @@
     "flash_settle_ms": 2000,
     "timing_log": false,
     "colors": {
-      "in": [0, 200, 0],
-      "out": [200, 0, 0],
-      "tonic": [0, 220, 220]
+      "in": [
+        0,
+        200,
+        0
+      ],
+      "out": [
+        200,
+        0,
+        0
+      ],
+      "tonic": [
+        0,
+        220,
+        220
+      ]
     }
   },
   "debug": false

@@ -181,6 +181,8 @@ class AppWindow:
         row1.pack(side="top", fill="x", pady=(4, 0))
         row2 = tk.Frame(controls, bg=_BG)
         row2.pack(side="top", fill="x", pady=(2, 4))
+        row3 = tk.Frame(controls, bg=_BG)
+        row3.pack(side="top", fill="x", pady=(0, 4))
 
         mode_labels = [label for _, label in MODE_UI_CHOICES]
         mode_id_by_label = {label: mid for mid, label in MODE_UI_CHOICES}
@@ -361,6 +363,156 @@ class AppWindow:
         _add_nav_combo(row2, "PgUp", pgup_nav_var, VK_PRIOR)
         _add_nav_combo(row2, "PgDn", pgdn_nav_var, VK_NEXT)
         _refresh_nav_cc_fields()
+
+        cal_soft_var = tk.StringVar(value="45")
+        cal_hard_var = tk.StringVar(value="108")
+        cal_use_var = tk.IntVar(value=0)
+        tk.Label(row3, text="Vel soft", bg=_BG, fg=_STATUS_FG).pack(
+            side="left", padx=(8, 2)
+        )
+        cal_soft_spin = tk.Spinbox(
+            row3,
+            from_=1,
+            to=127,
+            textvariable=cal_soft_var,
+            width=4,
+            justify="center",
+            bg=_KEY,
+            fg=_CAP,
+            buttonbackground=_KEY_EDGE,
+            highlightthickness=0,
+            bd=1,
+            relief="solid",
+        )
+        cal_soft_spin.pack(side="left", padx=2)
+        tk.Label(row3, text="hard", bg=_BG, fg=_STATUS_FG).pack(side="left", padx=(6, 2))
+        cal_hard_spin = tk.Spinbox(
+            row3,
+            from_=1,
+            to=127,
+            textvariable=cal_hard_var,
+            width=4,
+            justify="center",
+            bg=_KEY,
+            fg=_CAP,
+            buttonbackground=_KEY_EDGE,
+            highlightthickness=0,
+            bd=1,
+            relief="solid",
+        )
+        cal_hard_spin.pack(side="left", padx=2)
+        cal_use_chk = tk.Checkbutton(
+            row3,
+            text="Calibrate",
+            variable=cal_use_var,
+            bg=_BG,
+            fg=_STATUS_FG,
+            selectcolor=_KEY,
+            activebackground=_BG,
+            activeforeground=_STATUS_FG,
+        )
+        cal_use_chk.pack(side="left", padx=(8, 4))
+        _no_takefocus(cal_use_chk)
+
+        def on_capture(which: str) -> None:
+            if syncing["v"]:
+                return
+            self._controller.request_strike_calibration_capture(which)
+
+        cal_soft_btn = tk.Button(
+            row3,
+            text="Cap soft",
+            command=lambda: on_capture("soft"),
+            bg=_KEY,
+            fg=_CAP,
+            activebackground=_KEY_EDGE,
+            activeforeground=_CAP,
+            relief="solid",
+            bd=1,
+        )
+        cal_soft_btn.pack(side="left", padx=2)
+        _no_takefocus(cal_soft_btn)
+        cal_hard_btn = tk.Button(
+            row3,
+            text="Cap hard",
+            command=lambda: on_capture("hard"),
+            bg=_KEY,
+            fg=_CAP,
+            activebackground=_KEY_EDGE,
+            activeforeground=_CAP,
+            relief="solid",
+            bd=1,
+        )
+        cal_hard_btn.pack(side="left", padx=2)
+        _no_takefocus(cal_hard_btn)
+        cal_status = tk.Label(row3, text="", bg=_BG, fg=_STATUS_FG, anchor="w")
+        cal_status.pack(side="left", fill="x", expand=True, padx=(8, 4))
+
+        cal_editing = {"active": False}
+        cal_armed_gate = {"armed": False}
+
+        def _blur_cal_spin_focus() -> None:
+            cal_editing["active"] = False
+            try:
+                root.focus_set()
+            except Exception:
+                pass
+
+        def _set_cal_armed(armed: bool) -> None:
+            if cal_armed_gate["armed"] == armed:
+                return
+            cal_armed_gate["armed"] = armed
+            if armed:
+                root.after_idle(_blur_cal_spin_focus)
+
+        def on_cal_escape(_event: object = None) -> str:
+            cal_editing["active"] = False
+            on_cal_midi()
+            _blur_cal_spin_focus()
+            return "break"
+
+        def on_cal_key(_event: object) -> str | None:
+            if cal_armed_gate["armed"]:
+                return "break"
+            if getattr(_event, "keysym", "") == "Escape":
+                return on_cal_escape(_event)
+            return None
+
+        def on_cal_midi(_event: object = None) -> None:
+            if syncing["v"]:
+                return
+            try:
+                soft = int(cal_soft_var.get())
+                hard = int(cal_hard_var.get())
+            except ValueError:
+                return
+            self._controller.set_strike_calibration_midi(midi_soft=soft, midi_hard=hard)
+
+        def on_cal_use() -> None:
+            if syncing["v"]:
+                return
+            self._controller.set_strike_calibration_enabled(bool(cal_use_var.get()))
+
+        def on_cal_focus_in(_event: object = None) -> str | None:
+            if cal_armed_gate["armed"]:
+                root.after_idle(_blur_cal_spin_focus)
+                return "break"
+            cal_editing["active"] = True
+            return None
+
+        def on_cal_focus_out(_event: object = None) -> None:
+            if cal_armed_gate["armed"]:
+                return
+            cal_editing["active"] = False
+            on_cal_midi()
+
+        for spin in (cal_soft_spin, cal_hard_spin):
+            spin.bind("<FocusIn>", on_cal_focus_in)
+            spin.bind("<FocusOut>", on_cal_focus_out)
+            spin.bind("<KeyPress>", on_cal_key, add="+")
+            spin.bind("<Return>", on_cal_midi)
+            spin.bind("<ButtonRelease-1>", lambda _e: root.after_idle(on_cal_midi))
+        cal_use_chk.configure(command=on_cal_use)
 
         syncing = {"v": False}
 
@@ -623,6 +775,30 @@ class AppWindow:
                     want_light = 1 if snap.scale_light_enabled else 0
                     if int(light_var.get()) != want_light:
                         light_var.set(want_light)
+                    if snap.hall_velocity:
+                        if not row3.winfo_ismapped():
+                            row3.pack(side="top", fill="x", pady=(0, 4))
+                        _set_cal_armed(snap.armed)
+                        if not cal_editing["active"]:
+                            want_soft = str(int(snap.strike_cal_midi_soft))
+                            want_hard = str(int(snap.strike_cal_midi_hard))
+                            if cal_soft_var.get() != want_soft:
+                                cal_soft_var.set(want_soft)
+                            if cal_hard_var.get() != want_hard:
+                                cal_hard_var.set(want_hard)
+                        want_use = 1 if snap.strike_cal_enabled else 0
+                        if int(cal_use_var.get()) != want_use:
+                            cal_use_var.set(want_use)
+                        sig_bits = []
+                        if snap.strike_cal_signal_soft > 0 or snap.strike_cal_hint:
+                            sig_bits.append(f"soft@{snap.strike_cal_signal_soft:.1f}")
+                        if snap.strike_cal_signal_hard > snap.strike_cal_signal_soft:
+                            sig_bits.append(f"hard@{snap.strike_cal_signal_hard:.1f}")
+                        hint = snap.strike_cal_hint or (" · ".join(sig_bits) if sig_bits else "")
+                        if cal_status.cget("text") != hint:
+                            cal_status.config(text=hint)
+                    elif row3.winfo_ismapped():
+                        row3.pack_forget()
                 finally:
                     syncing["v"] = False
                 sig = (

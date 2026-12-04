@@ -11,7 +11,10 @@ from hall_poll_model import (
     simulate_stale_at_actuation,
     slot_refresh_hz,
     slot_refresh_interval_cycles,
+    stroke_sample_history,
 )
+from strike_estimators import StrikeEstimatorSettings, estimate_strike
+from strike_velocity import SampleStrikeCurve
 from hid_usage_vk import hid_usage_to_vk
 
 
@@ -53,6 +56,41 @@ class PollScheduleTests(unittest.TestCase):
         hz_bad = slot_refresh_hz(SLOT_1, exchange_delay_ms=1.0, poll_interval_ms=300.0)
         self.assertLess(hz_bad, 4.0)
         self.assertGreater(hz_ok / hz_bad, 10.0)
+
+
+class StrikeReplayTests(unittest.TestCase):
+    def test_motion_mean_ranks_fast_above_slow_ramp(self) -> None:
+        history = stroke_sample_history(
+            slot_refresh_hz=1000.0,
+            press_to_actuation_ms=12.0,
+            rise_duration_ms=4.0,
+            rise_start_ms=4.0,
+            rest_raw=12,
+            peak_raw=440,
+            actuation_raw=200,
+        )
+        now = history[-1][0]
+        curve = SampleStrikeCurve(
+            min_vel=30,
+            max_vel=127,
+            window_ms=20.0,
+            actuation_raw=200,
+            speed_raw_per_ms_full=67.0,
+            speed_weight=1.0,
+            depth_weight=0.0,
+        )
+        vel = estimate_strike(
+            samples=history,
+            now=now,
+            raw_inst=history[-1][1],
+            motion_t0=0.004,
+            motion_rest_raw=12,
+            stroke_peak_raw=history[-1][1],
+            scale=450,
+            curve=curve,
+            settings=StrikeEstimatorSettings(stroke_max_ms=200.0),
+        )
+        self.assertGreater(vel.velocity, 40)
 
 
 class HookVsPollSimulationTests(unittest.TestCase):

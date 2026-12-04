@@ -52,7 +52,13 @@ from scale_fun_keys import (
 )
 from space_cc_motion import space_cc_motion_triggered
 from travel_curve import TravelCurve, cc127_from_raw_range, pitch_bend_from_raw_range
-from strike_velocity import SampleStrikeCurve
+from strike_calibration import (
+    StrikeCalibration,
+    apply_calibration,
+    strike_signal,
+)
+from strike_estimators import StrikeFeatures
+from strike_velocity import HallStrikeConfig
 from velocity_sample import VelocityModel
 from mouse_cc import (
     PITCH_CENTER,
@@ -367,7 +373,17 @@ class KeyboardController:
         self._pgup_pitch_cfg = dict(pgup_pitch or {})
         self._pgdn_pitch_cfg = dict(pgdn_pitch or {})
         self._travel_curve = TravelCurve.from_dict(vel_block)
-        self._strike_curve = SampleStrikeCurve.from_dict(vel_block, hall=he)
+        self._strike_curve = HallStrikeConfig.from_dict(vel_block, hall=he)
+        strike_block = he.get("strike") if isinstance(he.get("strike"), dict) else {}
+        calib_block = (
+            strike_block.get("calibration")
+            if isinstance(strike_block.get("calibration"), dict)
+            else {}
+        )
+        self._strike_calibration = StrikeCalibration.from_dict(calib_block)
+        self._calibration_capture: str | None = None
+        self._config_ref: dict | None = None
+        self._config_path: Any = None
         self._hall_analog = hall_analog
         self._hall_actuation_raw = max(1, int(he.get("actuation_raw", 120)))
         self._hall_release_raw = max(0, int(he.get("release_raw", 8)))
@@ -808,9 +824,64 @@ class KeyboardController:
 
     def sample_velocity(self, vk: int) -> int:
         if self._hall_enabled and self._hall_reader_ready():
-            vel, *_rest = self._hall_analog.strike_velocity_for_vk(vk, self._strike_curve)
-            return vel
+            features = self._hall_analog.strike_features_for_vk(vk, self._strike_curve)
+            return self._strike_midi_velocity(features)
         return self._velocity_model.sample(hold_delta=self._sample_hold_delta_for_vk(vk))
+
+    def bind_config_storage(self, cfg: dict, config_path: Any) -> None:
+        self._config_ref = cfg
+        self._config_path = config_path
+
+    def _strike_midi_velocity(self, features: StrikeFeatures) -> int:
+        self._consume_calibration_capture(features)
+        return apply_calibration(features, self._strike_calibration)
+
+    def _consume_calibration_capture(self, features: StrikeFeatures) -> None:
+        which = self._calibration_capture
+        if not which:
+            return
+        sig = strike_signal(features)
+        unit = " raw/ms"
+        if which == "soft":
+            self._strike_calibration.signal_soft = sig
+            self._strike_calibration.ready_hint = f"soft={sig:.2f}{unit}"
+        elif which == "hard":
+            self._strike_calibration.signal_hard = sig
+            self._strike_calibration.ready_hint = f"hard={sig:.2f}{unit}"
+        self._calibration_capture = None
+        self._persist_strike_calibration()
+
+    def _persist_strike_calibration(self) -> None:
+        if self._config_ref is None or self._config_path is None:
+            return
+        try:
+            from config_io import save_config
+            from pathlib import Path
+
+            he = self._config_ref.setdefault("hall_effect", {})
+            strike = he.setdefault("strike", {})
+            strike["calibration"] = self._strike_calibration.to_dict()
+            save_config(Path(self._config_path), self._config_ref)
+        except OSError:
+            pass
+
+    def request_strike_calibration_capture(self, which: str) -> None:
+        w = str(which).strip().lower()
+        if w not in ("soft", "hard"):
+            return
+        self._calibration_capture = w
+        self._strike_calibration.ready_hint = f"Play one {w} strike…"
+
+    def set_strike_calibration_enabled(self, enabled: bool) -> None:
+        self._strike_calibration.enabled = bool(enabled)
+        self._persist_strike_calibration()
+
+    def set_strike_calibration_midi(self, *, midi_soft: int, midi_hard: int) -> None:
+        from velocity_sample import clamp_velocity
+
+        self._strike_calibration.midi_soft = clamp_velocity(midi_soft)
+        self._strike_calibration.midi_hard = clamp_velocity(midi_hard)
+        self._persist_strike_calibration()
 
     def _hall_uses_raw_note_on(self) -> bool:
         return (
@@ -920,14 +991,14 @@ class KeyboardController:
             note = self._natural_note(vk, device)
             if note is None:
                 return
-            vel, _delta, _win_ms, _speed, _raw_peak, _travel_t = (
-                self._hall_analog.strike_velocity_for_vk(vk, self._strike_curve)
-            )
+            features = self._hall_analog.strike_features_for_vk(vk, self._strike_curve)
+            vel = self._strike_midi_velocity(features)
             self._hall_analog.set_key_pressed(vk, True)
             if self._hall_log:
                 self.on_status(
-                    f"  he raw-on vk=0x{vk:02x} raw={raw} dRaw={_delta:.0f}/{_win_ms:.1f}ms "
-                    f"spd={_speed:.1f}/ms vel={vel}"
+                    f"  he raw-on vk=0x{vk:02x} raw={raw} dRaw={features.delta_raw:.0f}/"
+                    f"{features.window_ms:.1f}ms spd={features.speed_raw_per_ms:.1f}/ms "
+                    f"vel={vel}{features.log_suffix()}"
                 )
             self.midi.note_on(note, vel, self._channel_for_vk(vk, device))
             self._held_notes[key] = note
@@ -1231,7 +1302,12 @@ class KeyboardController:
             preset_note = f" presets={m.presets} ({preset_keys})"
         if self._hall_enabled:
             he = " on" if self._hall_reader_ready() else " (starting…)"
-            return f"velocity=raw_strike note=raw>={self._hall_actuation_raw}{he}"
+            note_gate = f"note=raw>={self._hall_actuation_raw}"
+            cal = ""
+            if self._strike_calibration.enabled and self._strike_calibration.ready():
+                c = self._strike_calibration
+                cal = f" cal={c.midi_soft}-{c.midi_hard}"
+            return f"velocity=strike_mean{cal} {note_gate}{he}"
         if m.mode == "fixed":
             return (
                 f"velocity=fixed base={base}{alt_note}{preset_note} "
@@ -2263,6 +2339,12 @@ class KeyboardController:
                 nav_delete_action=str(self._nav_action.get(VK_DELETE, "off")),
                 nav_pgup_action=str(self._nav_action.get(VK_PRIOR, "off")),
                 nav_pgdn_action=str(self._nav_action.get(VK_NEXT, "off")),
+                strike_cal_enabled=self._strike_calibration.enabled,
+                strike_cal_midi_soft=int(self._strike_calibration.midi_soft),
+                strike_cal_midi_hard=int(self._strike_calibration.midi_hard),
+                strike_cal_signal_soft=float(self._strike_calibration.signal_soft),
+                strike_cal_signal_hard=float(self._strike_calibration.signal_hard),
+                strike_cal_hint=str(self._strike_calibration.ready_hint),
             )
 
     def _overlay_cc_number(self, vk: int) -> int | None:
@@ -3157,17 +3239,17 @@ class KeyboardController:
         if note is None:
             return True
         if self._hall_enabled and self._hall_reader_ready():
-            vel, delta, win_ms, speed, raw, travel = self._hall_analog.strike_velocity_for_vk(
-                vk, self._strike_curve
-            )
+            features = self._hall_analog.strike_features_for_vk(vk, self._strike_curve)
+            vel = self._strike_midi_velocity(features)
             self._hall_analog.set_key_pressed(vk, True)
         else:
             vel = self._velocity_model.sample(hold_delta=self._sample_hold_delta_for_vk(vk))
-            delta, win_ms, speed, raw, travel = 0.0, 0.0, 0.0, -1, -1.0
-        if self._hall_enabled and self._hall_log and self._hall_reader_ready():
+            features = None
+        if self._hall_enabled and self._hall_log and self._hall_reader_ready() and features:
             self.on_status(
-                f"  he strike vk=0x{vk:02x} dRaw={delta:.0f}/{win_ms:.1f}ms "
-                f"spd={speed:.1f}/ms raw_peak={raw} depth→vel={vel}"
+                f"  he strike vk=0x{vk:02x} dRaw={features.delta_raw:.0f}/"
+                f"{features.window_ms:.1f}ms spd={features.speed_raw_per_ms:.1f}/ms "
+                f"raw_peak={features.raw_peak} vel={vel}{features.log_suffix()}"
             )
         self.midi.note_on(note, vel, self._channel_for_vk(vk, device))
         self._held_notes[key] = note

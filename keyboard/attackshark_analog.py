@@ -289,37 +289,57 @@ class AttackSharkAnalogReader:
             return observed
         return max(observed, self.travel_max_raw)
 
+    def strike_features_for_vk(self, vk: int, config: Any) -> Any:
+        """Compute strike metrics; see ``strike_estimators.StrikeFeatures``."""
+        from strike_estimators import estimate_strike
+
+        travel, raw_inst, slot = self.read_travel_detail(vk)
+        if slot < 0:
+            from strike_estimators import StrikeFeatures
+
+            return StrikeFeatures(
+                velocity=1,
+                delta_raw=0.0,
+                window_ms=0.0,
+                speed_raw_per_ms=0.0,
+                raw_peak=-1,
+                travel=-1.0,
+                v_stroke=0.0,
+                v_peak=0.0,
+            )
+        curve = getattr(config, "curve", config)
+        settings = getattr(config, "estimator", None)
+        if settings is None:
+            from strike_estimators import StrikeEstimatorSettings
+
+            settings = StrikeEstimatorSettings()
+        now = time.monotonic()
+        scale = self._travel_scale()
+        with self._state_lock:
+            history = list(self._raw_history[slot])
+            motion_t0 = self._motion_t0[slot]
+            stroke_peak = int(self._stroke_peak_raw[slot])
+        if not history:
+            history = [(now, raw_inst)]
+        return estimate_strike(
+            samples=history,
+            now=now,
+            raw_inst=raw_inst,
+            motion_t0=motion_t0,
+            motion_rest_raw=self._motion_rest_raw,
+            stroke_peak_raw=stroke_peak,
+            scale=scale,
+            curve=curve,
+            settings=settings,
+        )
+
     def strike_velocity_for_vk(
         self,
         vk: int,
         curve: Any,
     ) -> tuple[int, float, float, float, int, float]:
         """(velocity, delta_raw, window_ms, speed_raw_per_ms, raw_peak, travel)."""
-        travel, raw_inst, slot = self.read_travel_detail(vk)
-        if slot < 0:
-            return (1, 0.0, 0.0, 0.0, -1, -1.0)
-        now = time.monotonic()
-        window_s = max(0.002, float(getattr(curve, "window_ms", 12.0)) / 1000.0)
-        scale = self._travel_scale()
-        with self._state_lock:
-            history = list(self._raw_history[slot])
-        samples = [(t, r) for t, r in history if t >= now - window_s]
-        if not samples:
-            samples = [(now, raw_inst)]
-        raw_lo = min(r for _t, r in samples)
-        raw_hi = max(r for _t, r in samples)
-        raw_hi = max(raw_hi, raw_inst)
-        t_lo = min(t for t, _r in samples)
-        dt_ms = max(0.5, (now - t_lo) * 1000.0)
-        delta = raw_hi - raw_lo
-        speed = max(0.0, delta) / dt_ms
-        act = int(getattr(curve, "actuation_raw", self._actuation_raw))
-        depth_span = max(1, scale - act)
-        depth_at = max(0, raw_hi - act)
-        depth_norm = min(1.0, depth_at / depth_span)
-        vel = int(curve.velocity_from_speed_depth(speed, depth_norm))
-        travel_t = raw_hi / scale if scale else 0.0
-        return (vel, delta, dt_ms, speed, raw_hi, min(1.0, travel_t))
+        return self.strike_features_for_vk(vk, curve).legacy_tuple()
 
     def set_key_pressed(self, vk: int, pressed: bool) -> None:
         slot = self._vk_to_slot.get(vk, -1)
@@ -1427,6 +1447,20 @@ def _bench_key_main(argv: list[str | None] | None = None) -> int:
                     active_t0 = time.monotonic()
                 if last_raw < actuation_raw <= raw:
                     stroke_events.append(("cross_actuation", last_raw, raw))
+                    try:
+                        from strike_velocity import HallStrikeConfig
+
+                        bench_cfg = HallStrikeConfig.from_dict(
+                            {},
+                            hall={"actuation_raw": actuation_raw},
+                        )
+                        feat = reader.strike_features_for_vk(vk, bench_cfg)
+                        print(
+                            f"  strike cross raw={raw} vel={feat.velocity}{feat.log_suffix()}",
+                            flush=True,
+                        )
+                    except Exception as exc:
+                        print(f"  strike cross raw={raw} (features failed: {exc})", flush=True)
                 if raw <= rest_raw and last_raw > rest_raw:
                     if active_t0 is not None:
                         active_changes += 1

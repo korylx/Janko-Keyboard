@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from velocity_sample import clamp_velocity
+
+if TYPE_CHECKING:
+    from strike_estimators import StrikeEstimatorSettings
 
 
 @dataclass(frozen=True)
@@ -17,8 +20,8 @@ class SampleStrikeCurve:
     window_ms: float = 12.0
     actuation_raw: int = 80
     speed_raw_per_ms_full: float = 35.0
-    speed_weight: float = 0.55
-    depth_weight: float = 0.45
+    speed_weight: float = 1.0
+    depth_weight: float = 0.0  # ignored at note-on; kept for config compat
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None, *, hall: dict[str, Any] | None = None) -> SampleStrikeCurve:
@@ -33,11 +36,11 @@ class SampleStrikeCurve:
             window = 2.0
         if speed_full < 1.0:
             speed_full = 1.0
-        sw = float(block.get("speed_weight", 0.55))
-        dw = float(block.get("depth_weight", 0.45))
+        sw = float(block.get("speed_weight", 1.0))
+        dw = float(block.get("depth_weight", 0.0))
         total = sw + dw
         if total <= 0:
-            sw, dw = 0.55, 0.45
+            sw, dw = 1.0, 0.0
         else:
             sw, dw = sw / total, dw / total
         return cls(
@@ -57,3 +60,29 @@ class SampleStrikeCurve:
         lo = min(self.min_vel, self.max_vel)
         hi = max(self.min_vel, self.max_vel)
         return clamp_velocity(lo + combined * (hi - lo))
+
+
+@dataclass(frozen=True)
+class HallStrikeConfig:
+    """MIDI strike curve plus optional motion-anchored estimator (hall_effect.strike)."""
+
+    curve: SampleStrikeCurve
+    estimator: StrikeEstimatorSettings  # noqa: F821
+
+    @classmethod
+    def from_dict(
+        cls,
+        data: dict[str, Any] | None,
+        *,
+        hall: dict[str, Any] | None = None,
+    ) -> HallStrikeConfig:
+        from strike_estimators import StrikeEstimatorSettings
+
+        return cls(
+            curve=SampleStrikeCurve.from_dict(data, hall=hall),
+            estimator=StrikeEstimatorSettings.from_dict(hall),
+        )
+
+    def __getattr__(self, name: str) -> Any:
+        """Delegate curve fields for callers that still use _strike_curve.window_ms etc."""
+        return getattr(self.curve, name)

@@ -128,3 +128,45 @@ def simulate_stale_at_actuation(
         "stale_zero_at_actuation": raw_at <= rest_raw and raw_peak > actuation_raw,
         "delta_in_window": raw_peak - min(r for _t, r in in_window) if in_window else 0,
     }
+
+
+def stroke_sample_history(
+    *,
+    slot_refresh_hz: float,
+    press_to_actuation_ms: float,
+    rise_duration_ms: float,
+    rise_start_ms: float | None = None,
+    rest_raw: int = 0,
+    peak_raw: int = 400,
+    actuation_raw: int = 120,
+    t_margin_ms: float = 5.0,
+) -> list[tuple[float, int]]:
+    """Discrete (t, raw) samples for replay in strike estimator unit tests."""
+    if slot_refresh_hz <= 0:
+        return [(0.0, rest_raw)]
+    rise_start = (
+        rise_start_ms / 1000.0
+        if rise_start_ms is not None
+        else (press_to_actuation_ms - rise_duration_ms) / 1000.0
+    )
+    dt_sample = 1.0 / slot_refresh_hz
+    t_end = press_to_actuation_ms / 1000.0
+    t_start = max(0.0, rise_start - t_margin_ms / 1000.0)
+    samples: list[tuple[float, int]] = []
+    t = t_start
+    while t <= t_end + 1e-9:
+        if t >= rise_start:
+            t_rise = t - rise_start
+            frac = (
+                min(1.0, t_rise / (rise_duration_ms / 1000.0))
+                if rise_duration_ms > 0
+                else 1.0
+            )
+            raw = int(rest_raw + frac * (peak_raw - rest_raw))
+        else:
+            raw = rest_raw
+        samples.append((t, raw))
+        t += dt_sample
+    if not samples:
+        samples.append((t_end, rest_raw))
+    return samples
