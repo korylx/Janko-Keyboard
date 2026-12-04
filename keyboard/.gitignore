@@ -7,8 +7,6 @@ __pycache__/
 .eggs/
 dist/
 build/
-# Shipped installer is built to the project root (not under dist/)
-!LinearQwertyMidi-setup.exe
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/

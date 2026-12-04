@@ -12,8 +12,8 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
-; Keyboard project root (versioned in git; PyInstaller output stays under dist/)
-OutputDir=..
+; Repo root (next to README.md); PyInstaller output stays keyboard\dist\
+OutputDir=..\..
 OutputBaseFilename=LinearQwertyMidi-setup
 Compression=lzma2
 SolidCompression=yes

@@ -8,10 +8,11 @@ Turns a US QWERTY keyboard into a MIDI controller. Layouts: **extended_janko** (
 
 ### End users (portable app)
 
-1. Install [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html), create a port named **`loopMIDI Port`** (or change `port` in `config.json` to match).
-2. In your DAW, set MIDI input to that loopMIDI port. With `"dual_channel": true`, use **two tracks** on the same loopMIDI input: one with **MIDI To** channel 1 (chords: number+Q), one with channel 2 (lead: A+Z). Turn **All Channels** off on those tracks so each synth only hears its row.
-3. Unzip a release build (or run `keyboard\packaging\build.bat` on Windows to build locally), then double-click **`LinearQwertyMidi.exe`**. Keep **`config.json`** in the same folder as the exe so you can edit layout, port, and hall settings.
-4. **Quit** by closing the app window (notes are panicked and hooks are released).
+1. **Windows installer (easiest):** run **`LinearQwertyMidi-setup.exe`** at the **top of this repository** (same folder as this README). Then use the Start Menu / desktop shortcut.
+2. Install [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html), create a port named **`loopMIDI Port`** (or change `port` in `config.json` after install to match).
+3. In your DAW, set MIDI input to that loopMIDI port. With `"dual_channel": true`, use **two tracks** on the same loopMIDI input: one with **MIDI To** channel 1 (chords: number+Q), one with channel 2 (lead: A+Z). Turn **All Channels** off on those tracks so each synth only hears its row.
+4. **Portable folder instead:** unzip or build `keyboard\dist\LinearQwertyMidi\` and run **`LinearQwertyMidi.exe`** there (`config.json` lives beside the exe).
+5. **Quit** by closing the app window (notes are panicked and hooks are released).
 
 ### Developers (Python from source)
 
@@ -22,7 +23,7 @@ Turns a US QWERTY keyboard into a MIDI controller. Layouts: **extended_janko** (
 
 To **prove MIDI is leaving this app** (does not need arm): use **`--send-test`**. In Ableton, CC test shows in MIDI Map only if the loopMIDI input has **Track** and **Remote** checked (Preferences → Link, Tempo & MIDI). Track alone is enough for notes, not for mapping CCs.
 
-**Build the Windows exe** (requires PyInstaller on the build machine only): `keyboard\packaging\build.bat` → `keyboard\dist\LinearQwertyMidi\` (runs import checks + `verify_dist` before you ship). Zip the **whole** `LinearQwertyMidi` folder for end users. Optional installer: install [Inno Setup 6](https://jrsoftware.org/isinfo.php), then `keyboard\packaging\build-installer.bat` → `keyboard\LinearQwertyMidi-setup.exe` (tracked in git; PyInstaller build stays in `keyboard\dist\`).
+**Build the Windows exe** (requires PyInstaller on the build machine only): `keyboard\packaging\build.bat` → `keyboard\dist\LinearQwertyMidi\` (runs import checks + `verify_dist` before you ship). Zip the **whole** `LinearQwertyMidi` folder for end users. Installer: [Inno Setup 6](https://jrsoftware.org/isinfo.php), then `keyboard\packaging\build-installer.bat` → **`LinearQwertyMidi-setup.exe`** in the **repo root** (tracked in git). PyInstaller output stays in `keyboard\dist\`.
 
 If the windowed exe fails on startup, check **`LinearQwertyMidi-crash.log`** next to the exe (missing `config.json` is copied automatically from the bundle when possible).
 
