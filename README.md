@@ -6,18 +6,29 @@ Turns a US QWERTY keyboard into a MIDI controller. Layouts: **extended_janko** (
 
 ## Setup
 
-1. Install [Python 3](https://www.python.org/downloads/) for Windows (the `py` launcher is fine).
-2. Install loopMIDI, create a port named **`loopMIDI Port`** (or change `port` in `config.json` to match).
-3. In your DAW, set MIDI input to that loopMIDI port. With `"dual_channel": true`, use **two tracks** on the same loopMIDI input: one with **MIDI To** channel 1 (chords: number+Q), one with channel 2 (lead: A+Z). Turn **All Channels** off on those tracks so each synth only hears its row.
-4. Double-click `run.bat`, or from this folder: `py -3 main.py`.
+### End users (portable app)
 
-To **prove MIDI is leaving this app** (does not need arm): `py -3 main.py --send-test` or `send-test.bat`. You should see a printed CC 11/12 sweep. In Ableton, that only shows up in MIDI Map if the loopMIDI input has **Track** and **Remote** checked (Preferences → Link, Tempo & MIDI). Track alone is enough for notes, not for mapping CCs.
+1. Install [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html), create a port named **`loopMIDI Port`** (or change `port` in `config.json` to match).
+2. In your DAW, set MIDI input to that loopMIDI port. With `"dual_channel": true`, use **two tracks** on the same loopMIDI input: one with **MIDI To** channel 1 (chords: number+Q), one with channel 2 (lead: A+Z). Turn **All Channels** off on those tracks so each synth only hears its row.
+3. Unzip a release build (or run `keyboard\packaging\build.bat` on Windows to build locally), then double-click **`LinearQwertyMidi.exe`**. Keep **`config.json`** in the same folder as the exe so you can edit layout, port, and hall settings.
+4. **Quit** by closing the app window (notes are panicked and hooks are released).
 
-No pip packages are required (stdlib + ctypes only).
+### Developers (Python from source)
+
+1. Install [Python 3](https://www.python.org/downloads/) for Windows.
+2. loopMIDI + DAW steps as above.
+3. From the **`keyboard`** folder: double-click **`run.bat`** (uses `pythonw.exe` when present, otherwise `py -3` and detaches the console). **`run-console.bat`** keeps a cmd window for debugging. No extra pip packages at runtime (stdlib + ctypes only).
+4. **`py -3 main.py --send-test`** or **`send-test.bat`** — MIDI test without arming.
+
+To **prove MIDI is leaving this app** (does not need arm): use **`--send-test`**. In Ableton, CC test shows in MIDI Map only if the loopMIDI input has **Track** and **Remote** checked (Preferences → Link, Tempo & MIDI). Track alone is enough for notes, not for mapping CCs.
+
+**Build the Windows exe** (requires PyInstaller on the build machine only): `keyboard\packaging\build.bat` → `keyboard\dist\LinearQwertyMidi\` (runs import checks + `verify_dist` before you ship). Zip the **whole** `LinearQwertyMidi` folder for end users. Optional Start Menu installer: compile `keyboard\packaging\installer.iss` with [Inno Setup](https://jrsoftware.org/isinfo.php) after that build.
+
+If the windowed exe fails on startup, check **`LinearQwertyMidi-crash.log`** next to the exe (missing `config.json` is copied automatically from the bundle when possible).
 
 ## Playing
 
-- **Ctrl + Shift + A** arms or disarms the controller (tap **A** while holding left Ctrl and Shift; works ON or OFF). Plain **Caps Lock** is unchanged.
+- **Ctrl + Shift + A** arms or disarms the controller (tap **A** while holding left Ctrl and Shift; works ON or OFF). Shipped **`"start_armed": true`** — the app starts **ON**; use the same chord to disarm. Plain **Caps Lock** is unchanged.
 - When **OFF**, keys type normally except the **Ctrl+Shift+A** chord (that **A** keydown/keyup pair is swallowed).
 - When **ON**, mapped note keys (including `` ` `` on **extended_janko**), Tab, Caps, Shifts, Enter, Backspace, **\\**, Space, F-keys, **LAlt** / **RCtrl** (octave holds), **LCtrl**, **Fn**, Win keys, and arrow keys are swallowed so they do not type into the DAW (unless `different_midi_channels_per_keyboard` is on — see Two keyboards). MIDI is sent from that same hook. **Fn** and **Win** are swallowed and do nothing.
 - **`layout`: `"musescore"`** — see [musescore](#musescore) below (fewer swallowed keys than DAW layouts).
@@ -61,7 +72,7 @@ On disarm or quit, sustain is released and all notes are panicked.
 
 ## Keyboard map
 
-An optional window draws a US ANSI compact keyboard. Each key shows its physical name and its current mapping. Note keys show the live pitch (`D3`, `F#4`), including transpose, the octave for the first keyboard, and hold-octave. Modifier keys show a short action (`−2 oct`, `Sustain`, `CC11`, `bend`). Keys that are down are highlighted. Closing the window hides it and leaves the controller running.
+The app window draws a US ANSI compact keyboard. Each key shows its physical name and its current mapping. Note keys show the live pitch (`D3`, `F#4`), including transpose, the octave for the first keyboard, and hold-octave. Modifier keys show a short action (`−2 oct`, `Sustain`, `CC11`, `bend`). Keys that are down are highlighted. A **log** pane shows startup info and live MIDI/status lines. **Closing the window quits the application.**
 
 **Scroll Lock** shows or hides the map at any time, armed or not. That key is swallowed, so the DAW does not see it.
 
@@ -185,6 +196,7 @@ Z:       z x c v b n m , . /         C#3 D#3 F3  G3  A3  B3  C#4 D#4 F4  G4
 | `port` | loopMIDI port name (exact match, or a unique substring) |
 | `layout` | `"extended_janko"` (shipped), `"true_janko_extended"`, `"janko"`, … |
 | `arm_chord_vk` | Single letter/digit or VK int for **Ctrl+Shift+** arm/disarm (default **`"a"`**) |
+| `start_armed` | If **true** (shipped default), controller starts armed; **Ctrl+Shift+A** disarms |
 | `root_note` | MIDI for **`` ` ``** on extended layouts ( **`1`** = root + 2 ). Shipped **46** → **`` ` `` = Bb2**, **`1` = C3** with transpose **0** in the overlay. |
 | `bottom_rows_semitones` | Added to every bottom-hand pitch (A–Z row and Caps/LShift/Return/RShift on extended layouts). Shipped **2** (whole tone up) |
 | `channel` | MIDI channel 0–15 (0 = channel 1). Chordal rows (number+Q) always use this. |
@@ -364,4 +376,4 @@ With `"debug": true` in `config.json`, a real chord prints three `key down` line
 
 ## Quit
 
-Ctrl+C in the console window, or close it.
+Close the app window (GUI), or **Ctrl+C** in **`--console`** dev mode. Disarm is not required — quit panics notes and releases hooks.

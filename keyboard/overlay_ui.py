@@ -1,15 +1,16 @@
-"""Tkinter keyboard map. The window runs on its own thread.
+"""Tkinter app window: keyboard map, controls, and status log (main thread).
 
 The hook and hall poll never call into tk. This thread samples
-``overlay_snapshot()`` about every 30 ms, then draws. Closing the window
-hides it; Scroll Lock (handled on the hook) shows it again.
+``overlay_snapshot()`` about every 30 ms, then draws. Scroll Lock toggles
+visibility; closing the window quits the application.
 """
 
 from __future__ import annotations
 
 import sys
-import threading
-from typing import Any
+from typing import Any, Callable
+
+from status_sink import StatusSink
 
 from overlay_model import (
     KEYS,
@@ -43,6 +44,7 @@ _ACTION = "#9ec8ff"
 _DOWN_TEXT = "#1a1208"
 _STATUS_FG = "#d0d0d0"
 _POLL_MS = 30
+_LOG_HEIGHT = 6
 _CONFIGURE_DEBOUNCE_MS = 20
 _COMBO_STYLE = "Overlay.TCombobox"
 
@@ -141,49 +143,40 @@ def _attach_overlay_combobox(combo: Any, *, list_rows: int) -> None:
     combo.configure(postcommand=postcommand)
 
 
-class KeyboardOverlay:
-    def __init__(self, controller: Any, *, always_on_top: bool = False) -> None:
+class AppWindow:
+    def __init__(
+        self,
+        controller: Any,
+        *,
+        always_on_top: bool = False,
+        status_sink: StatusSink | None = None,
+        on_quit: Callable[[], None] | None = None,
+    ) -> None:
         self._controller = controller
         self._always_on_top = bool(always_on_top)
-        self._stop = threading.Event()
-        self._thread: threading.Thread | None = None
+        self._status_sink = status_sink
+        self._on_quit = on_quit
 
-    def start(self) -> None:
-        self._thread = threading.Thread(
-            target=self._run,
-            name="keyboard-overlay",
-            daemon=False,
-        )
-        self._thread.start()
-
-    def stop(self) -> None:
-        """Ask the UI thread to leave ``mainloop``, then join it."""
-        self._stop.set()
-        thread = self._thread
-        if (
-            thread is not None
-            and thread.is_alive()
-            and thread is not threading.current_thread()
-        ):
-            thread.join(timeout=2.0)
-
-    def _run(self) -> None:
+    def run(self) -> None:
         try:
             self._mainloop()
-        except Exception as exc:  # noqa: BLE001 — overlay must not kill MIDI
-            print(f"Keyboard map overlay stopped: {exc}")
+        except Exception as exc:  # noqa: BLE001 — UI must not kill MIDI silently
+            if self._status_sink is not None:
+                self._status_sink.write(f"App window stopped: {exc}")
+            else:
+                print(f"App window stopped: {exc}")
 
     def _mainloop(self) -> None:
         import tkinter as tk
+        from tkinter import scrolledtext
 
         root = tk.Tk()
-        root.title("Keyboard map")
+        root.title("Linear QWERTY MIDI")
         root.configure(bg=_BG)
-        root.geometry("980x440")
-        root.minsize(720, 320)
+        root.geometry("980x520")
+        root.minsize(720, 380)
         if self._always_on_top:
             root.attributes("-topmost", True)
-        root.withdraw()
         root.update_idletasks()
         _set_no_activate(root)
 
@@ -446,6 +439,44 @@ class KeyboardOverlay:
             pady=4,
         )
         status.pack(side="bottom", fill="x")
+        log_frame = tk.Frame(root, bg=_BG)
+        log_frame.pack(side="bottom", fill="x", padx=8, pady=(0, 4))
+        tk.Label(log_frame, text="Log", bg=_BG, fg=_STATUS_FG, anchor="w").pack(
+            side="top", fill="x"
+        )
+        log_text = scrolledtext.ScrolledText(
+            log_frame,
+            height=_LOG_HEIGHT,
+            bg=_KEY,
+            fg=_STATUS_FG,
+            insertbackground=_STATUS_FG,
+            wrap="word",
+            state="disabled",
+            highlightthickness=0,
+            bd=1,
+            relief="solid",
+        )
+        log_text.pack(side="top", fill="x")
+        _no_takefocus(log_text)
+        if self._status_sink is not None:
+            for line in self._status_sink.lines():
+                log_text.configure(state="normal")
+                log_text.insert("end", line + "\n")
+                log_text.configure(state="disabled")
+                log_text.see("end")
+
+        def append_log_lines() -> None:
+            if self._status_sink is None:
+                return
+            drained = list(self._status_sink.drain())
+            if not drained:
+                return
+            log_text.configure(state="normal")
+            for line in drained:
+                log_text.insert("end", line + "\n")
+            log_text.configure(state="disabled")
+            log_text.see("end")
+
         canvas = tk.Canvas(
             root,
             bg=_BG,
@@ -549,12 +580,15 @@ class KeyboardOverlay:
             if sys.platform != "win32":
                 return
             user32 = _user32()
-            prev = restore_fg_hwnd[0]
             overlay_hwnd = _toplevel_hwnd(root)
+            fg = int(user32.GetForegroundWindow() or 0)
+            if fg and fg != overlay_hwnd:
+                restore_fg_hwnd[0] = fg
+            prev = restore_fg_hwnd[0]
             if prev and prev != overlay_hwnd:
                 user32.SetForegroundWindow(prev)
 
-        for widget in (root, canvas, controls, row1, row2, status):
+        for widget in (root, canvas, controls, row1, row2, status, log_frame, log_text):
             widget.bind("<Button-1>", on_overlay_pointer, add="+")
             widget.bind("<Button-3>", on_overlay_pointer, add="+")
 
@@ -578,19 +612,15 @@ class KeyboardOverlay:
             place(int(canvas.winfo_width()), int(canvas.winfo_height()))
 
         def on_close() -> None:
-            try:
-                self._controller.set_overlay_visible(False)
-            except Exception:
-                pass
-            hide()
+            if self._on_quit is not None:
+                self._on_quit()
+            root.quit()
 
         root.protocol("WM_DELETE_WINDOW", on_close)
 
         def tick() -> None:
             nonlocal signature
-            if self._stop.is_set():
-                root.quit()
-                return
+            append_log_lines()
             try:
                 snap = self._controller.overlay_snapshot()
                 if snap.visible:
@@ -761,3 +791,7 @@ def _show_no_activate(widget: Any) -> None:
     user32.ShowWindow(_toplevel_hwnd(widget), SW_SHOWNOACTIVATE)
     if foreground:
         user32.SetForegroundWindow(foreground)
+
+
+# Back-compat alias
+KeyboardOverlay = AppWindow

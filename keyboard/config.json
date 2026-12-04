@@ -4,6 +4,7 @@
   "bottom_rows_semitones": 2,
   "layout": "extended_janko",
   "arm_chord_vk": "a",
+  "start_armed": true,
   "channel": 0,
   "dual_channel": true,
   "different_midi_channels_per_keyboard": false,

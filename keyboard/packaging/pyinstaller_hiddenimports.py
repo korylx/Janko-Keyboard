@@ -1,0 +1,43 @@
+"""Modules the frozen app must include (keep in sync with test_packaging_imports.py)."""
+
+from __future__ import annotations
+
+# Local application modules (flat layout under keyboard/)
+APP_MODULES: tuple[str, ...] = (
+    "app_runtime",
+    "status_sink",
+    "overlay_ui",
+    "overlay_model",
+    "hook",
+    "keymap",
+    "midi_out",
+    "raw_mouse",
+    "attackshark_analog",
+    "ry5088_stream",
+    "ry5088_light",
+    "scale_light_worker",
+    "scale_rgb",
+    "scale_modes",
+    "scale_fun_keys",
+    "nav_key_actions",
+    "hid_usage_vk",
+    "hall_poll_model",
+    "arrow_cc",
+    "aftertouch_channel",
+    "space_cc_motion",
+    "strike_velocity",
+    "travel_curve",
+    "velocity_sample",
+    "mouse_cc",
+)
+
+# Tk / ttk used only from overlay_ui (lazy imports still need hooks for frozen builds)
+TK_MODULES: tuple[str, ...] = (
+    "tkinter",
+    "_tkinter",
+    "tkinter.ttk",
+    "tkinter.scrolledtext",
+    "tkinter.constants",
+)
+
+HIDDEN_IMPORTS: list[str] = list(APP_MODULES) + list(TK_MODULES)

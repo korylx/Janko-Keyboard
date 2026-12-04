@@ -3,18 +3,208 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import MagicMock, patch
 
+from keymap import VK_A
 from hook import (
     LLKHF_EXTENDED,
     VK_CONTROL,
     VK_LCONTROL,
+    VK_LMENU,
     VK_LSHIFT,
+    VK_MENU,
     VK_RCONTROL,
     VK_RSHIFT,
     VK_SHIFT,
     canonical_modifier_vk,
     modifier_event_vks,
 )
+
+
+def _minimal_controller():
+    proc = MagicMock()
+    with (
+        patch("hook.user32", MagicMock()),
+        patch("hook.LowLevelKeyboardProc", proc),
+        patch("hook.LowLevelMouseProc", proc),
+    ):
+        from hook import KeyboardController
+
+        return KeyboardController(
+            MagicMock(),
+            root_note=48,
+            velocities={"default": 80},
+            layout="extended_janko",
+            hall_effect={"enabled": False},
+        )
+
+
+class StartArmedTests(unittest.TestCase):
+    def test_start_armed_true(self) -> None:
+        proc = MagicMock()
+        with (
+            patch("hook.user32", MagicMock()),
+            patch("hook.kernel32", MagicMock()),
+            patch("hook.LowLevelKeyboardProc", proc),
+            patch("hook.LowLevelMouseProc", proc),
+        ):
+            from hook import KeyboardController
+
+            ctl = KeyboardController(
+                MagicMock(),
+                root_note=48,
+                velocities={"default": 80},
+                layout="extended_janko",
+                hall_effect={"enabled": False},
+                start_armed=True,
+            )
+            self.assertTrue(ctl.enabled)
+
+    def test_start_armed_false(self) -> None:
+        proc = MagicMock()
+        with (
+            patch("hook.user32", MagicMock()),
+            patch("hook.kernel32", MagicMock()),
+            patch("hook.LowLevelKeyboardProc", proc),
+            patch("hook.LowLevelMouseProc", proc),
+        ):
+            from hook import KeyboardController
+
+            ctl = KeyboardController(
+                MagicMock(),
+                root_note=48,
+                velocities={"default": 80},
+                layout="extended_janko",
+                hall_effect={"enabled": False},
+                start_armed=False,
+            )
+            self.assertFalse(ctl.enabled)
+
+
+class ArmChordModifierTests(unittest.TestCase):
+    def test_disarmed_toggle_chord_uses_hook_tracked_modifiers_only(self) -> None:
+        """Do not use GetAsyncKeyState — unreliable when Tk owns foreground (first arm bug)."""
+        proc = MagicMock()
+        mock_user32 = MagicMock()
+        mock_user32.GetAsyncKeyState.return_value = 0
+        with (
+            patch("hook.user32", mock_user32),
+            patch("hook.kernel32", MagicMock()),
+            patch("hook.LowLevelKeyboardProc", proc),
+            patch("hook.LowLevelMouseProc", proc),
+        ):
+            from hook import KeyboardController
+
+            ctl = KeyboardController(
+                MagicMock(),
+                root_note=48,
+                velocities={"default": 80},
+                layout="extended_janko",
+                hall_effect={"enabled": False},
+            )
+            ctl.enabled = False
+            ctl._tgl_lctrl = True
+            ctl._tgl_lshift = True
+            self.assertTrue(ctl._toggle_chord_modifiers_down())
+            self.assertTrue(ctl._handle_arm_chord_key(VK_A, 0, False, 0))
+            self.assertTrue(ctl.enabled)
+            ctl.enabled = False
+            ctl._swallow_arm_vk_up = False
+            ctl._last_toggle = 0.0
+            mock_user32.GetKeyState.side_effect = lambda vk: (
+                0x8000
+                if vk in (VK_LCONTROL, VK_CONTROL, VK_LSHIFT, VK_SHIFT)
+                else 0
+            )
+            ctl._tgl_lctrl = False
+            ctl._tgl_lshift = False
+            self.assertTrue(ctl._toggle_chord_modifiers_down())
+            self.assertTrue(ctl._handle_arm_chord_key(VK_A, 0, False, 0))
+            self.assertTrue(ctl.enabled)
+
+    def test_toggle_chord_uses_getkeyboardstate_when_hook_and_getkeystate_miss(self) -> None:
+        proc = MagicMock()
+        mock_user32 = MagicMock()
+        mock_user32.GetAsyncKeyState.return_value = 0
+        mock_user32.GetKeyState.return_value = 0
+
+        def fake_keyboard_state(buf) -> int:
+            state = ctypes.cast(buf, ctypes.POINTER(ctypes.c_ubyte * 256)).contents
+            state[VK_LCONTROL] = 0x80
+            state[VK_LSHIFT] = 0x80
+            return 1
+
+        import ctypes
+
+        mock_user32.GetKeyboardState.side_effect = fake_keyboard_state
+        with (
+            patch("hook.user32", mock_user32),
+            patch("hook.kernel32", MagicMock()),
+            patch("hook.LowLevelKeyboardProc", proc),
+            patch("hook.LowLevelMouseProc", proc),
+        ):
+            from hook import KeyboardController
+
+            ctl = KeyboardController(
+                MagicMock(),
+                root_note=48,
+                velocities={"default": 80},
+                layout="extended_janko",
+                hall_effect={"enabled": False},
+            )
+            ctl.enabled = True
+            self.assertTrue(ctl._toggle_chord_modifiers_down())
+            self.assertTrue(ctl._handle_arm_chord_key(VK_A, 0, False, 0))
+            self.assertFalse(ctl.enabled)
+
+
+class IngestDedupeTests(unittest.TestCase):
+    def test_left_alt_generic_down_left_vk_up_clears_hold(self) -> None:
+        proc = MagicMock()
+        with (
+            patch("hook.user32", MagicMock()),
+            patch("hook.kernel32", MagicMock()),
+            patch("hook.LowLevelKeyboardProc", proc),
+            patch("hook.LowLevelMouseProc", proc),
+        ):
+            from hook import KeyboardController
+
+            ctl = KeyboardController(
+                MagicMock(),
+                root_note=48,
+                velocities={"default": 80},
+                layout="extended_janko",
+                hall_effect={"enabled": False},
+            )
+            ctl.enabled = True
+            ctl._ingest_key(VK_MENU, 0, False, 0)
+            self.assertTrue(ctl._lalt)
+            ctl._ingest_key(VK_LMENU, 0, True, 0)
+            self.assertFalse(ctl._lalt)
+
+    def test_left_alt_duplicate_down_from_hook_and_raw_is_one_press(self) -> None:
+        proc = MagicMock()
+        with (
+            patch("hook.user32", MagicMock()),
+            patch("hook.kernel32", MagicMock()),
+            patch("hook.LowLevelKeyboardProc", proc),
+            patch("hook.LowLevelMouseProc", proc),
+        ):
+            from hook import KeyboardController
+
+            ctl = KeyboardController(
+                MagicMock(),
+                root_note=48,
+                velocities={"default": 80},
+                layout="extended_janko",
+                hall_effect={"enabled": False},
+            )
+            ctl.enabled = True
+            ctl._ingest_key(VK_MENU, 0, False, 0)
+            ctl._ingest_key(VK_LMENU, 0, False, 0)
+            self.assertTrue(ctl._lalt)
+            ctl._ingest_key(VK_MENU, 0, True, 0)
+            self.assertFalse(ctl._lalt)
 
 
 class CanonicalModifierVkTests(unittest.TestCase):

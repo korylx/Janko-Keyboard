@@ -6,34 +6,37 @@ Context for AI agents working on this tree. **User-facing** setup and key maps l
 
 - **Windows-only** Python app: low-level keyboard/mouse hooks + optional hall-effect analog → **loopMIDI**.
 - **Not runnable in WSL** for real behavior (`main.py` exits on non-`win32`). Unit tests for pure logic run on Linux/macOS.
-- **Run:** `run.bat` or `py -3 main.py` from this folder. Config: `config.json` (shipped layout: `extended_janko`).
+- **Run (GUI):** `run.bat` or `py -3 main.py` from this folder (one Tk window + log). **Dev console:** `py -3 main.py --console`. Config: `config.json` beside `main.py` / the built `.exe` (shipped layout: `extended_janko`).
+- **Build (Windows):** `packaging\build.bat` runs `test_packaging_imports`, PyInstaller, `verify_dist` → `dist\LinearQwertyMidi\`. Module list: `packaging/pyinstaller_hiddenimports.py`. Windowed crashes → `LinearQwertyMidi-crash.log` beside the exe.
 
 ## Entry points
 
 | File | Role |
 |------|------|
-| `main.py` | Message loop, shutdown/atexit, constructs `KeyboardController`, Raw Input listener, overlay, hall reader |
+| `main.py` | Argparse; GUI default; starts `MidiRuntime` + `AppWindow` or `--console` / `--send-test` |
+| `app_runtime.py` | Win32 message loop (~1 ms hall poll), hooks, raw input, cooperative `request_shutdown()` |
+| `status_sink.py` | Thread-safe log lines for the GUI |
 | `hook.py` | `KeyboardController`: LL hooks, arm/disarm, notes, sustain, modifiers, cleanup |
 | `keymap.py` | Layout name → VK→semitone offsets; `parse_arm_chord_vk()` |
 | `config.json` | Port, layout, hall_effect, velocity, `arm_chord_vk` (default `"a"`) |
 | `raw_mouse.py` | Hidden window + Raw Input (mouse + keyboard), `on_key` → hook |
 | `attackshark_analog.py` | Hall polling / travel (when `hall_effect.enabled`) |
 | `midi_out.py` | WinMM MIDI out |
-| `overlay_ui.py` / `overlay_model.py` | Optional keyboard map overlay (Scroll Lock) |
+| `overlay_ui.py` (`AppWindow`) / `overlay_model.py` | Main window: keyboard map, controls, log (Scroll Lock toggles visibility) |
 
 `vendor/HallJoy/` is a **reference** vendor tree—do not treat as part of this app unless the task is explicitly about hall/analog integration.
 
 ## Control flow (armed)
 
 1. **`WH_KEYBOARD_LL`** → `KeyboardController._low_level` → `_handle_key` (swallow = return `1` from hook).
-2. **Arm/disarm:** **Ctrl+Shift+** key from `arm_chord_vk` (default **A**), handled in `_handle_arm_chord_key` before the “disarmed pass-through” gate. **Caps is not the arm key**—it is a normal mapped note when armed.
+2. **Arm/disarm:** **Ctrl+Shift+** key from `arm_chord_vk` (default **A**), handled in `_handle_arm_chord_key` before the “disarmed pass-through” gate. **`start_armed`** (default **true**) sets initial `enabled`. **Caps is not the arm key**—it is a normal mapped note when armed.
 3. **Disarmed:** most keys pass through (`_handle_key` returns `False`); arm chord still swallowed on the arm VK.
 4. **Dual physical keyboards** (`different_midi_channels_per_keyboard` + ≥2 devices): `_filter` is true. Mapped note keys are often **passed through** the hook so Raw Input still gets `hDevice`, while logic runs in `_handle_key` or hook key-up backup. See `_filter_pass_through_raw_note` and `_low_level`.
 5. **Hall `raw_note_on`:** note **on** from analog/raw path; note **off** from hook key-up (`_hall_note_off_from_hook`) + watchdog. `GetAsyncKeyState` can lie when keys are swallowed—use `_hook_tracks_key_down` / `_key_switch_down_for_midi` where relevant.
 
 ## Shutdown / cleanup
 
-- **`uninstall()`** / **`close()`:** unhook, `_silence()`, `_restore_os_keyboard()`, `_clear_modifier_tracking()`. Also triggered from console ctrl handler and `atexit` in `main.py` (not only WM_QUIT).
+- **`uninstall()`** / **`close()`:** unhook, `_silence()`, `_restore_os_keyboard()`, `_clear_modifier_tracking()`. Triggered from `MidiRuntime.shutdown()` on the **runtime thread** (window close, `--console` ctrl handler, or loop exit).
 - **`_toggle()` disarm:** `_flush_modifiers_to_os()` (Ctrl/Shift were often left stuck), then same restore path when turning off.
 - **Injected** events (`LLKHF_INJECTED`) are never eaten by the hook—they pass through.
 
@@ -55,14 +58,21 @@ Context for AI agents working on this tree. **User-facing** setup and key maps l
 ## Tests (from `keyboard/`)
 
 ```bash
-python3 -m unittest test_hook_modifiers test_arm_chord_vk test_arrow_cc test_extended_janko -q
+python3 -m unittest test_hook_modifiers test_arm_chord_vk test_arrow_cc test_extended_janko test_status_sink -q
 ```
 
-Hook integration and Caps behavior require **manual test on Windows**.
+Hook integration and Caps behavior require **manual test on Windows** (GUI smoke):
+
+1. Launch app (exe or `py -3 main.py`) — one window, map visible if `overlay.enabled`.
+2. Arm/disarm (Ctrl+Shift+A); status line and log update.
+3. Hall board (if enabled): notes follow travel; no stuck notes on disarm.
+4. Scroll Lock hides/shows map; **closing the window** quits and releases MIDI/hooks.
+5. `py -3 main.py --send-test` still sends CC/pitch/note without the GUI.
+6. `py -3 main.py --console` — Ctrl+C quits with cleanup (dev).
 
 ## Debugging tips
 
-- `main.py` / config: enable hook **`debug`** if present (prints `ll vk=… eat=…` in console).
+- `main.py` / config: enable hook **`debug`** if present (prints `ll vk=… eat=…` in the GUI log or `--console`).
 - Stuck notes: hall raw path—check `_held_notes`, `_hall_note_off_from_hook`, filter pass-through key-up backup in `_low_level`.
 - Stuck Shift after arm: `_flush_modifiers_to_os` on toggle; Shift is a mapped note when armed.
 

@@ -199,6 +199,9 @@ if sys.platform == "win32":
     user32.GetKeyState.argtypes = [ctypes.c_int]
     user32.GetKeyState.restype = ctypes.c_short
 
+    user32.GetKeyboardState.argtypes = [ctypes.c_void_p]
+    user32.GetKeyboardState.restype = wintypes.BOOL
+
     user32.keybd_event.argtypes = [
         ctypes.c_ubyte,
         ctypes.c_ubyte,
@@ -332,8 +335,10 @@ class KeyboardController:
         arrow_cc: dict | None = None,
         overlay_visible: bool = False,
         arm_chord_vk: object | None = None,
+        start_armed: bool = True,
         bottom_rows_semitones: int = 2,
         scale_light: dict | None = None,
+        gui_raw_keyboard: bool = False,
     ) -> None:
         if user32 is None:
             raise RuntimeError("Keyboard hook requires Windows. Run from Windows Python, not WSL.")
@@ -504,7 +509,9 @@ class KeyboardController:
         self._mmb = False
         self._wheel_snap_at: float | None = None
 
-        self.enabled = False
+        self.enabled = bool(start_armed)
+        self._gui_raw_keyboard = bool(gui_raw_keyboard)
+        self._key_ingest_last: dict[tuple[int, bool], float] = {}
         self._high_row_octave_offset = 0
         self._lower_row_octave_offset = 0
         self._f_hold: dict[int, bool] = {vk: False for vk in range(VK_F1, VK_F12 + 1)}
@@ -1603,17 +1610,50 @@ class KeyboardController:
     def _key_switch_down_for_midi(self, vk: int) -> bool:
         return self._vk_physically_down(vk) or self._hook_tracks_key_down(vk)
 
+    def _modifier_keys_down_sync(self) -> tuple[bool, bool]:
+        """Sync modifier snapshot (fallback when _tgl_* missed before arm key)."""
+        if user32 is None:
+            return False, False
+        ctrl = bool(
+            user32.GetKeyState(VK_LCONTROL) & 0x8000
+            or user32.GetKeyState(VK_RCONTROL) & 0x8000
+            or user32.GetKeyState(VK_CONTROL) & 0x8000
+        )
+        shift = bool(
+            user32.GetKeyState(VK_LSHIFT) & 0x8000
+            or user32.GetKeyState(VK_RSHIFT) & 0x8000
+            or user32.GetKeyState(VK_SHIFT) & 0x8000
+        )
+        return ctrl, shift
+
+    def _modifier_keys_down_keyboard_state(self) -> tuple[bool, bool]:
+        """256-key snapshot; works when hook missed modifier downs before the arm key."""
+        if user32 is None:
+            return False, False
+        state = (ctypes.c_ubyte * 256)()
+        if not user32.GetKeyboardState(state):
+            return False, False
+
+        def down(vk: int) -> bool:
+            return bool(state[vk & 0xFF] & 0x80)
+
+        ctrl = down(VK_LCONTROL) or down(VK_RCONTROL) or down(VK_CONTROL)
+        shift = down(VK_LSHIFT) or down(VK_RSHIFT) or down(VK_SHIFT)
+        return ctrl, shift
+
     def _toggle_chord_modifiers_down(self) -> bool:
         tracked = (self._tgl_lctrl or self._tgl_rctrl) and (
             self._tgl_lshift or self._tgl_rshift
         )
-        if not tracked:
-            return False
-        if self.enabled:
-            # While armed, hook-tracked state is authoritative (Shift ups are swallowed).
+        if tracked:
             return True
-        # Disarmed: stale _tgl_* after arm/disarm must not swallow plain typing.
-        return self._ctrl_physically_down() and self._shift_physically_down()
+        # Tk GUI in this process can leave _tgl_* stale on the first chord after focus;
+        # GetKeyState at arm-key time matches physical Ctrl+Shift (not GetAsyncKeyState).
+        ctrl, shift = self._modifier_keys_down_sync()
+        if ctrl and shift:
+            return True
+        ctrl, shift = self._modifier_keys_down_keyboard_state()
+        return ctrl and shift
 
     def _filter_pass_through_raw_note(self, vk: int) -> bool:
         """Keys that must enter _handle_key even in filter pass-through mode."""
@@ -1921,7 +1961,7 @@ class KeyboardController:
                 # Pass note/space/arrow through so Raw Input still sees hDevice.
                 if self._filter and self.enabled and self._raw_note_vk(vk):
                     if self._filter_pass_through_raw_note(vk):
-                        eat = self._handle_key(vk, flags, is_up, 0)
+                        eat = self._ingest_key(vk, flags, is_up, 0)
                     else:
                         eat = False
                         if (
@@ -1933,7 +1973,7 @@ class KeyboardController:
                                 if held_vk == vk:
                                     self._hall_note_off_from_hook(vk, dev)
                 else:
-                    eat = self._handle_key(vk, flags, is_up, 0)
+                    eat = self._ingest_key(vk, flags, is_up, 0)
                 if self.debug and (eat or (self.enabled and vk in self.offsets)):
                     self.on_status(
                         f"  ll vk={vk:#x} up={is_up} eat={int(bool(eat))}"
@@ -1957,7 +1997,7 @@ class KeyboardController:
         )
 
     def on_raw_key(self, device: int, vk: int, is_up: bool, ext_flags: int) -> None:
-        if not self._filter or not self.enabled:
+        if not self._filter and not self._gui_raw_keyboard:
             return
         flags = int(ext_flags)
         if is_up:
@@ -1966,7 +2006,7 @@ class KeyboardController:
             self._map_device(device)
             if self.debug:
                 self.on_status(f"  raw vk={vk:#x} up={is_up} dev={device}")
-            self._handle_key(vk, flags, is_up, device)
+            self._ingest_key(vk, flags, is_up, device)
 
     def _shift_held_for_event(self, device: int) -> tuple[bool, bool]:
         return (
@@ -2311,6 +2351,59 @@ class KeyboardController:
                 self._overlay_down.discard(target)
             else:
                 self._overlay_down.add(target)
+
+    def _ingest_dedupe_token(self, vk: int, flags: int, is_up: bool) -> tuple[int, bool]:
+        """Collapse generic vs left/right modifier VKs from hook vs raw input."""
+        vk = int(vk)
+        if vk in _MODIFIER_LR or vk in (
+            VK_LSHIFT,
+            VK_RSHIFT,
+            VK_LCONTROL,
+            VK_RCONTROL,
+            VK_LMENU,
+            VK_RMENU,
+        ):
+            vk = canonical_modifier_vk(vk, flags)
+        return vk, bool(is_up)
+
+    def _ingest_key(
+        self, vk: int, flags: int, is_up: bool, device: int = 0
+    ) -> bool:
+        """Single entry for hook + raw; drops duplicate hook/raw delivery."""
+        token = self._ingest_dedupe_token(vk, flags, is_up)
+        now = time.perf_counter()
+        is_up_b = token[1]
+        if not is_up_b:
+            last = self._key_ingest_last.get(token)
+            if last is not None and (now - last) < 0.03:
+                return False
+        self._key_ingest_last[token] = now
+        ate = self._handle_key(vk, flags, is_up, device)
+        if is_up_b:
+            self._reconcile_modifier_hold_from_keyboard()
+        return ate
+
+    def _reconcile_modifier_hold_from_keyboard(self) -> None:
+        """Clear stuck Alt flags if hook/raw dedupe missed the matching key-up."""
+        if user32 is None:
+            return
+        state = (ctypes.c_ubyte * 256)()
+        if not user32.GetKeyboardState(state):
+            return
+
+        def down(vk: int) -> bool:
+            return bool(state[vk & 0xFF] & 0x80)
+
+        alt_down = (
+            down(VK_LMENU) or down(VK_RMENU) or down(VK_MENU)
+        )
+        if not alt_down:
+            if self._lalt:
+                self._lalt = False
+                self._swallow_lalt = False
+            if self._ralt:
+                self._ralt = False
+                self._swallow_ralt = False
 
     def _handle_key(self, vk: int, flags: int, is_up: bool, device: int = 0) -> bool:
         scroll_was_down = VK_SCROLL in self._overlay_down
