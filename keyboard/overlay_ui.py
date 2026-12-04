@@ -183,6 +183,7 @@ class AppWindow:
         row2.pack(side="top", fill="x", pady=(2, 4))
         row3 = tk.Frame(controls, bg=_BG)
         row3.pack(side="top", fill="x", pady=(0, 4))
+        row3_sweep = tk.Frame(controls, bg=_BG)
 
         mode_labels = [label for _, label in MODE_UI_CHOICES]
         mode_id_by_label = {label: mid for mid, label in MODE_UI_CHOICES}
@@ -447,6 +448,121 @@ class AppWindow:
         _no_takefocus(cal_hard_btn)
         cal_status = tk.Label(row3, text="", bg=_BG, fg=_STATUS_FG, anchor="w")
         cal_status.pack(side="left", fill="x", expand=True, padx=(8, 4))
+
+        cal_bins_var = tk.StringVar(value="7")
+        sweep_row = tk.Frame(row3_sweep, bg=_BG)
+        sweep_row.pack(side="top", fill="x", padx=8, pady=(0, 2))
+        tk.Label(sweep_row, text="Bins", bg=_BG, fg=_STATUS_FG).pack(side="left", padx=(0, 2))
+        cal_bins_spin = tk.Spinbox(
+            sweep_row,
+            from_=5,
+            to=9,
+            textvariable=cal_bins_var,
+            width=3,
+            justify="center",
+            bg=_KEY,
+            fg=_CAP,
+            buttonbackground=_KEY_EDGE,
+            highlightthickness=0,
+            bd=1,
+            relief="solid",
+        )
+        cal_bins_spin.pack(side="left", padx=2)
+        _no_takefocus(cal_bins_spin)
+
+        def _sweep_n_bins() -> int:
+            try:
+                return max(5, min(9, int(cal_bins_var.get())))
+            except ValueError:
+                return 7
+
+        cal_finish_btn = tk.Button(
+            sweep_row,
+            text="Finish sweep",
+            state="disabled",
+            bg=_KEY,
+            fg=_CAP,
+            activebackground=_KEY_EDGE,
+            activeforeground=_CAP,
+            relief="solid",
+            bd=1,
+        )
+
+        def on_sweep_start() -> None:
+            if syncing["v"]:
+                return
+            self._controller.start_strike_calibration_sweep(n_bins=_sweep_n_bins())
+
+        def on_sweep_finish() -> None:
+            if syncing["v"]:
+                return
+            self._controller.finish_strike_calibration_sweep()
+
+        cal_sweep_btn = tk.Button(
+            sweep_row,
+            text="Sweep start",
+            command=on_sweep_start,
+            bg=_KEY,
+            fg=_CAP,
+            activebackground=_KEY_EDGE,
+            activeforeground=_CAP,
+            relief="solid",
+            bd=1,
+        )
+        cal_sweep_btn.pack(side="left", padx=(12, 2))
+        _no_takefocus(cal_sweep_btn)
+        cal_finish_btn.configure(command=on_sweep_finish)
+        cal_finish_btn.pack(side="left", padx=2)
+        _no_takefocus(cal_finish_btn)
+
+        _HIST_W, _HIST_H = 280, 48
+        cal_hist = tk.Canvas(
+            row3_sweep,
+            width=_HIST_W,
+            height=_HIST_H,
+            bg=_KEY,
+            highlightthickness=1,
+            highlightbackground=_KEY_EDGE,
+        )
+        cal_hist.pack(side="top", padx=8, pady=(0, 4))
+        cal_hist_sig: list[tuple[float, ...] | None] = [None]
+
+        def _draw_cal_histogram(samples: tuple[float, ...]) -> None:
+            cal_hist.delete("all")
+            if not samples:
+                cal_hist.create_text(
+                    _HIST_W // 2,
+                    _HIST_H // 2,
+                    text="(sweep histogram)",
+                    fill=_STATUS_FG,
+                )
+                return
+            lo = min(samples)
+            hi = max(samples)
+            span = hi - lo
+            if span < 1e-6:
+                span = 1.0
+            nb = 12
+            counts = [0] * nb
+            for s in samples:
+                t = (float(s) - lo) / span
+                if t < 0.0:
+                    t = 0.0
+                elif t > 1.0:
+                    t = 1.0
+                idx = min(nb - 1, int(t * nb))
+                counts[idx] += 1
+            max_c = max(counts) or 1
+            bar_w = _HIST_W / nb
+            for i, c in enumerate(counts):
+                if c <= 0:
+                    continue
+                h = max(2, int((c / max_c) * (_HIST_H - 8)))
+                x0 = i * bar_w + 1
+                x1 = (i + 1) * bar_w - 1
+                y1 = _HIST_H - 4
+                y0 = y1 - h
+                cal_hist.create_rectangle(x0, y0, x1, y1, fill=_CAP, outline="")
 
         cal_editing = {"active": False}
         cal_armed_gate = {"armed": False}
@@ -778,6 +894,8 @@ class AppWindow:
                     if snap.hall_velocity:
                         if not row3.winfo_ismapped():
                             row3.pack(side="top", fill="x", pady=(0, 4))
+                        if not row3_sweep.winfo_ismapped():
+                            row3_sweep.pack(side="top", fill="x", pady=(0, 4))
                         _set_cal_armed(snap.armed)
                         if not cal_editing["active"]:
                             want_soft = str(int(snap.strike_cal_midi_soft))
@@ -797,8 +915,24 @@ class AppWindow:
                         hint = snap.strike_cal_hint or (" · ".join(sig_bits) if sig_bits else "")
                         if cal_status.cget("text") != hint:
                             cal_status.config(text=hint)
-                    elif row3.winfo_ismapped():
-                        row3.pack_forget()
+                        min_s = int(snap.strike_cal_sweep_min_samples)
+                        n_sweep = len(snap.strike_cal_sweep_samples)
+                        finish_state = (
+                            "normal"
+                            if snap.strike_cal_sweep_active and n_sweep >= min_s
+                            else "disabled"
+                        )
+                        if str(cal_finish_btn.cget("state")) != finish_state:
+                            cal_finish_btn.config(state=finish_state)
+                        hist_sig = snap.strike_cal_sweep_samples
+                        if hist_sig != cal_hist_sig[0]:
+                            cal_hist_sig[0] = hist_sig
+                            _draw_cal_histogram(hist_sig)
+                    else:
+                        if row3.winfo_ismapped():
+                            row3.pack_forget()
+                        if row3_sweep.winfo_ismapped():
+                            row3_sweep.pack_forget()
                 finally:
                     syncing["v"] = False
                 sig = (

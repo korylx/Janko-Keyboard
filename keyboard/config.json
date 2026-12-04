@@ -69,8 +69,38 @@
         "enabled": true,
         "midi_soft": 15,
         "midi_hard": 127,
-        "signal_soft": 0.884,
-        "signal_hard": 87.76
+        "signal_soft": 3.268,
+        "signal_hard": 108.366,
+        "knots": [
+          {
+            "signal": 3.268,
+            "midi": 15
+          },
+          {
+            "signal": 9.512,
+            "midi": 34
+          },
+          {
+            "signal": 16.129,
+            "midi": 52
+          },
+          {
+            "signal": 23.607,
+            "midi": 71
+          },
+          {
+            "signal": 65.498,
+            "midi": 90
+          },
+          {
+            "signal": 89.605,
+            "midi": 108
+          },
+          {
+            "signal": 108.366,
+            "midi": 127
+          }
+        ]
       }
     }
   },

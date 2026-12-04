@@ -192,6 +192,9 @@ class OverlaySnapshot:
     strike_cal_signal_soft: float = 0.0
     strike_cal_signal_hard: float = 50.0
     strike_cal_hint: str = ""
+    strike_cal_sweep_active: bool = False
+    strike_cal_sweep_samples: tuple[float, ...] = ()
+    strike_cal_sweep_min_samples: int = 15
 
 
 def make_snapshot(**overrides: object) -> OverlaySnapshot:

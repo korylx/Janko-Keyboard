@@ -53,8 +53,11 @@ from scale_fun_keys import (
 from space_cc_motion import space_cc_motion_triggered
 from travel_curve import TravelCurve, cc127_from_raw_range, pitch_bend_from_raw_range
 from strike_calibration import (
+    MIN_SWEEP_SAMPLES,
+    StrikeCalibKnot,
     StrikeCalibration,
     apply_calibration,
+    build_knots_from_sweep,
     strike_signal,
 )
 from strike_estimators import StrikeFeatures
@@ -382,6 +385,9 @@ class KeyboardController:
         )
         self._strike_calibration = StrikeCalibration.from_dict(calib_block)
         self._calibration_capture: str | None = None
+        self._calibration_sweep_active = False
+        self._calibration_sweep_samples: list[float] = []
+        self._calibration_sweep_bin_count = 7
         self._config_ref: dict | None = None
         self._config_path: Any = None
         self._hall_analog = hall_analog
@@ -837,19 +843,44 @@ class KeyboardController:
         return apply_calibration(features, self._strike_calibration)
 
     def _consume_calibration_capture(self, features: StrikeFeatures) -> None:
-        which = self._calibration_capture
-        if not which:
-            return
         sig = strike_signal(features)
+        which = self._calibration_capture
         unit = " raw/ms"
         if which == "soft":
             self._strike_calibration.signal_soft = sig
             self._strike_calibration.ready_hint = f"soft={sig:.2f}{unit}"
+            self._calibration_capture = None
+            self._sync_strike_calibration_two_knots()
+            self._persist_strike_calibration()
         elif which == "hard":
             self._strike_calibration.signal_hard = sig
             self._strike_calibration.ready_hint = f"hard={sig:.2f}{unit}"
-        self._calibration_capture = None
-        self._persist_strike_calibration()
+            self._calibration_capture = None
+            self._sync_strike_calibration_two_knots()
+            self._persist_strike_calibration()
+        if self._calibration_sweep_active:
+            self._calibration_sweep_samples.append(sig)
+            if len(self._calibration_sweep_samples) > 64:
+                self._calibration_sweep_samples.pop(0)
+            n = len(self._calibration_sweep_samples)
+            need = MIN_SWEEP_SAMPLES
+            self._strike_calibration.ready_hint = (
+                f"sweep {n}/{need}…" if n < need else f"sweep {n} — Finish when ready"
+            )
+
+    def _sync_strike_calibration_two_knots(self) -> None:
+        lo_s = float(self._strike_calibration.signal_soft)
+        hi_s = float(self._strike_calibration.signal_hard)
+        if hi_s <= lo_s + 1e-3:
+            return
+        midi_lo = min(self._strike_calibration.midi_soft, self._strike_calibration.midi_hard)
+        midi_hi = max(self._strike_calibration.midi_soft, self._strike_calibration.midi_hard)
+        self._strike_calibration.set_knots(
+            [
+                StrikeCalibKnot(signal=lo_s, midi=midi_lo),
+                StrikeCalibKnot(signal=hi_s, midi=midi_hi),
+            ]
+        )
 
     def _persist_strike_calibration(self) -> None:
         if self._config_ref is None or self._config_path is None:
@@ -881,7 +912,54 @@ class KeyboardController:
 
         self._strike_calibration.midi_soft = clamp_velocity(midi_soft)
         self._strike_calibration.midi_hard = clamp_velocity(midi_hard)
+        if self._strike_calibration.ready() and len(self._strike_calibration.knots) == 2:
+            self._sync_strike_calibration_two_knots()
         self._persist_strike_calibration()
+
+    def start_strike_calibration_sweep(self, *, n_bins: int = 7) -> None:
+        self._calibration_sweep_active = True
+        self._calibration_sweep_samples.clear()
+        self._calibration_sweep_bin_count = max(2, min(9, int(n_bins)))
+        self._calibration_capture = None
+        self._strike_calibration.ready_hint = (
+            f"Play soft→hard ({MIN_SWEEP_SAMPLES}+ notes)…"
+        )
+
+    def finish_strike_calibration_sweep(self) -> str:
+        self._calibration_sweep_active = False
+        midi_lo = int(self._strike_calibration.midi_soft)
+        midi_hi = int(self._strike_calibration.midi_hard)
+        result = build_knots_from_sweep(
+            self._calibration_sweep_samples,
+            midi_lo=midi_lo,
+            midi_hi=midi_hi,
+            n_bins=self._calibration_sweep_bin_count,
+        )
+        if result.knots:
+            self._strike_calibration.set_knots(result.knots)
+            self._strike_calibration.enabled = True
+            knot_note = f"{len(result.knots)} knots"
+            warn = "; ".join(result.warnings) if result.warnings else ""
+            hint = f"sweep OK: {knot_note}"
+            if warn:
+                hint = f"{hint} — {warn}"
+            self._strike_calibration.ready_hint = hint
+            self._persist_strike_calibration()
+            return hint
+        err = "; ".join(result.warnings) if result.warnings else "sweep failed"
+        self._strike_calibration.ready_hint = err
+        return err
+
+    def cancel_strike_calibration_sweep(self) -> None:
+        self._calibration_sweep_active = False
+        self._calibration_sweep_samples.clear()
+        self._strike_calibration.ready_hint = ""
+
+    def strike_calibration_sweep_samples(self) -> tuple[float, ...]:
+        return tuple(self._calibration_sweep_samples)
+
+    def strike_calibration_sweep_active(self) -> bool:
+        return bool(self._calibration_sweep_active)
 
     def _hall_uses_raw_note_on(self) -> bool:
         return (
@@ -2345,6 +2423,9 @@ class KeyboardController:
                 strike_cal_signal_soft=float(self._strike_calibration.signal_soft),
                 strike_cal_signal_hard=float(self._strike_calibration.signal_hard),
                 strike_cal_hint=str(self._strike_calibration.ready_hint),
+                strike_cal_sweep_active=self._calibration_sweep_active,
+                strike_cal_sweep_samples=self.strike_calibration_sweep_samples(),
+                strike_cal_sweep_min_samples=MIN_SWEEP_SAMPLES,
             )
 
     def _overlay_cc_number(self, vk: int) -> int | None:
