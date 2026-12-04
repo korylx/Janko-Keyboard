@@ -1,0 +1,13 @@
+# Workspace root: only the MIDI keyboard app is versioned (see keyboard/).
+# Sibling folders (school, food, research, etc.) stay local.
+
+/*
+!/.gitignore
+!/keyboard/
+
+# Cursor / dev container (also under keyboard/ if copied)
+.cursor/
+.devcontainer/
+.local/
+.venv/
+node_modules/

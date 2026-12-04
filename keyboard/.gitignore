@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.Python
+*.egg-info/
+.eggs/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local / secrets
+.env
+.env.*
+*.pem
+*.key
+credentials.json
+
+# OS & editors
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.idea/
+.vscode/
+
+# Logs & debug
+*.log
+.cursor/
+
+# Archives (keep sources in git, not dumps)
+*.tar.gz
+*.zip
+
+# Agent scratch (optional local notes)
+.agent-overlay-tasks.md

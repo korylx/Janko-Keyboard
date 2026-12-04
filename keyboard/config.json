@@ -1,0 +1,227 @@
+{
+  "port": "loopMIDI Port",
+  "root_note": 46,
+  "bottom_rows_semitones": 2,
+  "layout": "extended_janko",
+  "arm_chord_vk": "a",
+  "channel": 0,
+  "dual_channel": true,
+  "different_midi_channels_per_keyboard": false,
+  "channel_high_rows": 1,
+  "space_sustain_both": true,
+  "mouse_cc_y": null,
+  "mouse_pitch_bend": false,
+  "mouse_sensitivity": 0.4,
+  "mouse_pitch_sensitivity": 24.0,
+  "mouse_wheel_cc": 1,
+  "mouse_wheel_sensitivity": 32,
+  "mouse_wheel_pitch": false,
+  "mouse_wheel_pitch_sensitivity": 1024.0,
+  "mouse_wheel_pitch_snap_ms": 120,
+  "mouse_xbutton_low_rows": 5,
+  "mouse_xbutton_high_rows": 4,
+  "velocity": {
+    "mode": "humanize",
+    "left_alt": -24,
+    "right_alt": 24,
+    "presets": [40, 55, 70, 85, 100, 115],
+    "humanize": {
+      "mean": 80,
+      "sd": 25,
+      "correlation": 0.65
+    },
+    "fixed": {
+      "default": 80
+    }
+  },
+  "hall_effect": {
+    "enabled": true,
+    "board_id": 3123,
+    "vid": 12625,
+    "pid": 20521,
+    "poll_interval_ms": 0,
+    "travel_max_raw": 0,
+    "exchange_delay_ms": 0,
+    "rest_raw": 12,
+    "release_raw": 8,
+    "release_confirm_ms": 20,
+    "actuation_raw": 200,
+    "raw_note_on": true,
+    "strike_window_ms": 3,
+    "speed_raw_per_ms_full": 67,
+    "input_mode": "auto",
+    "log_interval_ms": 50,
+    "log": false,
+    "velocity": {
+      "min": 30,
+      "max": 127,
+      "speed_weight": 0.55,
+      "depth_weight": 0.45,
+      "deadzone": 0.02,
+      "curve": "linear"
+    }
+  },
+  "aftertouch": {
+    "enabled": true,
+    "min_change": 2,
+    "deadzone": 0.4,
+    "deadzone_raw": null
+  },
+  "del_cc": {
+    "enabled": true,
+    "cc": 11,
+    "channel": null,
+    "deadzone": 0.2,
+    "deadzone_raw": null,
+    "debug": false
+  },
+  "scale_fun_keys": true,
+  "nav_keys": {
+    "delete": "expression",
+    "page_up": "pitch_up",
+    "page_down": "pitch_down"
+  },
+  "pgup_pitch": {
+    "enabled": true,
+    "fixed_bend": false,
+    "direction": "up",
+    "channel": null,
+    "deadzone": 0.2,
+    "deadzone_raw": null,
+    "debug": false
+  },
+  "pgdn_pitch": {
+    "enabled": true,
+    "fixed_bend": false,
+    "direction": "down",
+    "semitones": 4,
+    "channel": null,
+    "deadzone": 0.2,
+    "deadzone_raw": null,
+    "debug": false
+  },
+  "f11_cc": {
+    "enabled": false,
+    "cc": 14,
+    "channel": null,
+    "deadzone": 0.2,
+    "deadzone_raw": null,
+    "debug": false
+  },
+  "f12_cc": {
+    "enabled": true,
+    "cc": 15,
+    "channel": null,
+    "deadzone": 0.2,
+    "deadzone_raw": null,
+    "debug": false
+  },
+  "space_pedal": {
+    "enabled": true,
+    "invert": false,
+    "cc": 64,
+    "channel": null,
+    "deadzone": 0.2,
+    "deadzone_raw": null,
+    "sustain_on_cc": 8,
+    "sustain_off_cc": 8,
+    "chord_change_window_ms": 50,
+    "chord_change_cc_delta": 5,
+    "debug": false
+  },
+  "lctrl_cc": {
+    "enabled": false,
+    "cc": 13,
+    "channel": null,
+    "deadzone": 0.2,
+    "deadzone_raw": null,
+    "debug": false
+  },
+  "lctrl_pitch": {
+    "enabled": false,
+    "direction": "down",
+    "binary": false,
+    "channel": null,
+    "deadzone": 0.2,
+    "deadzone_raw": null,
+    "debug": false
+  },
+  "octave_zones": {
+    "actuation_raw": 10,
+    "deep": 0.90
+  },
+  "arrow_cc": {
+    "lr_cc": 14,
+    "ud_cc": 15,
+    "channel": null,
+    "rate": 2400,
+    "initial_lr": 64,
+    "initial_ud": 64,
+    "deadzone": 0,
+    "deadzone_raw": null,
+    "depth_exponent": 5,
+    "depth_ratio": 1000,
+    "debug": false
+  },
+  "alt_pitch": {
+    "enabled": false
+  },
+  "fn_pitch": {
+    "enabled": false
+  },
+  "rctrl_pitch": {
+    "enabled": false,
+    "direction": "up",
+    "channel": null,
+    "deadzone": 0.0,
+    "deadzone_raw": null,
+    "debug": false
+  },
+  "win_pitch": {
+    "enabled": false,
+    "direction": "down",
+    "binary": false,
+    "channel": null,
+    "deadzone": 0.2,
+    "deadzone_raw": null,
+    "debug": false
+  },
+  "f11_pitch": {
+    "enabled": false,
+    "direction": "down",
+    "binary": false,
+    "channel": null,
+    "deadzone": 0.2,
+    "deadzone_raw": null,
+    "debug": false
+  },
+  "f12_pitch": {
+    "enabled": false,
+    "direction": "up",
+    "binary": false,
+    "channel": null,
+    "deadzone": 0.2,
+    "deadzone_raw": null,
+    "debug": false
+  },
+  "overlay": {
+    "enabled": true,
+    "always_on_top": true
+  },
+  "scale_light": {
+    "enabled": false,
+    "mode": "ionian",
+    "tonic": "C",
+    "debounce_ms": 400,
+    "flash_cooldown_ms": 10000,
+    "flash_page_gap_ms": 100,
+    "flash_settle_ms": 2000,
+    "timing_log": false,
+    "colors": {
+      "in": [0, 200, 0],
+      "out": [200, 0, 0],
+      "tonic": [0, 220, 220]
+    }
+  },
+  "debug": false
+}
