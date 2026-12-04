@@ -14,6 +14,7 @@ from hook import (
     VK_LSHIFT,
     VK_MENU,
     VK_RCONTROL,
+    VK_RMENU,
     VK_RSHIFT,
     VK_SHIFT,
     canonical_modifier_vk,
@@ -158,6 +159,36 @@ class ArmChordModifierTests(unittest.TestCase):
             self.assertFalse(ctl.enabled)
 
 
+class ReconcileSwallowedAltTests(unittest.TestCase):
+    def test_reconcile_does_not_clear_swallowed_lalt_when_os_says_up(self) -> None:
+        proc = MagicMock()
+        mock_user32 = MagicMock()
+        mock_user32.GetKeyboardState.return_value = 1
+        with (
+            patch("hook.user32", mock_user32),
+            patch("hook.kernel32", MagicMock()),
+            patch("hook.LowLevelKeyboardProc", proc),
+            patch("hook.LowLevelMouseProc", proc),
+        ):
+            from hook import KeyboardController
+
+            ctl = KeyboardController(
+                MagicMock(),
+                root_note=48,
+                velocities={"default": 80},
+                layout="extended_janko",
+                hall_effect={"enabled": False},
+            )
+            ctl.enabled = True
+            ctl._lalt = True
+            ctl._swallow_lalt = True
+            ctl._reconcile_modifier_hold_from_keyboard()
+            self.assertTrue(ctl._lalt)
+            ctl._swallow_lalt = False
+            ctl._reconcile_modifier_hold_from_keyboard()
+            self.assertFalse(ctl._lalt)
+
+
 class IngestDedupeTests(unittest.TestCase):
     def test_left_alt_generic_down_left_vk_up_clears_hold(self) -> None:
         proc = MagicMock()
@@ -181,6 +212,30 @@ class IngestDedupeTests(unittest.TestCase):
             self.assertTrue(ctl._lalt)
             ctl._ingest_key(VK_LMENU, 0, True, 0)
             self.assertFalse(ctl._lalt)
+
+    def test_left_alt_misflagged_extended_up_clears_left_hold(self) -> None:
+        proc = MagicMock()
+        with (
+            patch("hook.user32", MagicMock()),
+            patch("hook.kernel32", MagicMock()),
+            patch("hook.LowLevelKeyboardProc", proc),
+            patch("hook.LowLevelMouseProc", proc),
+        ):
+            from hook import KeyboardController, LLKHF_EXTENDED
+
+            ctl = KeyboardController(
+                MagicMock(),
+                root_note=48,
+                velocities={"default": 80},
+                layout="extended_janko",
+                hall_effect={"enabled": False},
+            )
+            ctl.enabled = True
+            ctl._ingest_key(VK_LMENU, 0, False, 0)
+            self.assertTrue(ctl._lalt)
+            ctl._ingest_key(VK_MENU, LLKHF_EXTENDED, True, 0)
+            self.assertFalse(ctl._lalt)
+            self.assertFalse(ctl._ralt)
 
     def test_left_alt_duplicate_down_from_hook_and_raw_is_one_press(self) -> None:
         proc = MagicMock()
@@ -263,6 +318,17 @@ class ModifierEventVksTests(unittest.TestCase):
         self.assertEqual(
             modifier_event_vks(VK_CONTROL, 0, True, True, False),
             (VK_LCONTROL,),
+        )
+
+    def test_menu_extended_up_with_left_held_is_left_not_ralt(self) -> None:
+        """SYSKEYUP for LAlt uses VK_MENU|E0; no physical RAlt on many keyboards."""
+        self.assertEqual(
+            modifier_event_vks(VK_MENU, LLKHF_EXTENDED, True, True, False),
+            (VK_LMENU,),
+        )
+        self.assertEqual(
+            modifier_event_vks(VK_MENU, LLKHF_EXTENDED, True, False, True),
+            (VK_RMENU,),
         )
 
 

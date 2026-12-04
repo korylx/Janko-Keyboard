@@ -154,6 +154,9 @@ def modifier_event_vks(
         return (vk,)
     left, right = pair
     if flags & LLKHF_EXTENDED:
+        # Left Alt often releases as SYSKEYUP VK_MENU|E0; not a physical RAlt key.
+        if vk == VK_MENU and is_up and left_down and not right_down:
+            return (left,)
         return (right,)
     if is_up:
         held = tuple(
@@ -2379,12 +2382,17 @@ class KeyboardController:
                 return False
         self._key_ingest_last[token] = now
         ate = self._handle_key(vk, flags, is_up, device)
-        if is_up_b:
+        if is_up_b or vk not in (VK_MENU, VK_LMENU, VK_RMENU):
             self._reconcile_modifier_hold_from_keyboard()
         return ate
 
     def _reconcile_modifier_hold_from_keyboard(self) -> None:
-        """Clear stuck Alt flags if hook/raw dedupe missed the matching key-up."""
+        """Drop Alt holds when the OS key map says Alt is up (non-swallowed paths only).
+
+        Armed Alt is swallowed, so it usually does not appear in ``GetKeyboardState``.
+        In that case hook/raw ``_lalt`` / ``_swallow_lalt`` are the source of truth until
+        an explicit key-up is processed.
+        """
         if user32 is None:
             return
         state = (ctypes.c_ubyte * 256)()
@@ -2397,13 +2405,18 @@ class KeyboardController:
         alt_down = (
             down(VK_LMENU) or down(VK_RMENU) or down(VK_MENU)
         )
-        if not alt_down:
-            if self._lalt:
-                self._lalt = False
-                self._swallow_lalt = False
-            if self._ralt:
-                self._ralt = False
-                self._swallow_ralt = False
+        if alt_down:
+            return
+        if self._lalt and self._swallow_lalt:
+            return
+        if self._ralt and self._swallow_ralt:
+            return
+        if self._lalt:
+            self._lalt = False
+            self._swallow_lalt = False
+        if self._ralt:
+            self._ralt = False
+            self._swallow_ralt = False
 
     def _handle_key(self, vk: int, flags: int, is_up: bool, device: int = 0) -> bool:
         scroll_was_down = VK_SCROLL in self._overlay_down
@@ -2707,37 +2720,41 @@ class KeyboardController:
     def _handle_alt(self, vk: int, flags: int, is_up: bool) -> bool:
         left = self._is_left_alt(vk, flags)
         if is_up:
-            if left:
-                self._lalt = False
-                swallow = self._swallow_lalt
-                self._swallow_lalt = False
-            else:
-                self._ralt = False
-                swallow = self._swallow_ralt
-                self._swallow_ralt = False
-            if self.enabled:
-                self._emit_status()
-            return swallow
-        if left:
-            if self._lalt:
+            swallow = (self._lalt and self._swallow_lalt) or (
+                self._ralt and self._swallow_ralt
+            )
+        else:
+            if left and self._lalt:
                 return self._swallow_lalt
-            self._lalt = True
-            if self.enabled and self.debug:
-                self.on_status(
-                    "  LAlt hold → top rows −12 semitones at note-on"
-                )
-        else:
-            if self._ralt:
+            if not left and self._ralt:
                 return self._swallow_ralt
-            self._ralt = True
-        eat = self.enabled
-        if left:
-            self._swallow_lalt = eat
-        else:
-            self._swallow_ralt = eat
+            eat = self.enabled
+            if left:
+                self._swallow_lalt = eat
+                if self.enabled and self.debug:
+                    self.on_status(
+                        "  LAlt hold → top rows −12 semitones at note-on"
+                    )
+            else:
+                self._swallow_ralt = eat
+        self._track_lr_pair(
+            vk,
+            flags,
+            is_up,
+            generic=VK_MENU,
+            left_vk=VK_LMENU,
+            right_vk=VK_RMENU,
+            left_attr="_lalt",
+            right_attr="_ralt",
+        )
+        if is_up:
+            if not self._lalt:
+                self._swallow_lalt = False
+            if not self._ralt:
+                self._swallow_ralt = False
         if self.enabled:
             self._emit_status()
-        return eat
+        return swallow if is_up else eat
 
     def _arrow_cc_status(self) -> str:
         if self._arrow_mode != "cc":
