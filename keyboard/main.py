@@ -21,44 +21,6 @@ def load_config() -> dict:
         return json.load(f)
 
 
-def send_cc_test(
-    midi,
-    cc_y: int | None,
-    wheel_cc: int | None,
-    pitch_bend: bool = True,
-) -> None:
-    import time
-
-    print(
-        "Sending MIDI test (expression/pitch only if enabled).\n"
-        "Ableton MIDI Map only hears this if the loopMIDI input has Track AND Remote enabled\n"
-        "(Preferences > Link, Tempo & MIDI).\n"
-    )
-    if cc_y is not None:
-        for value in range(0, 128, 8):
-            midi.control_change(cc_y, value)
-            print(f"  sent CC{cc_y}={value:3d}")
-            time.sleep(0.04)
-        midi.control_change(cc_y, 127)
-    if pitch_bend:
-        for pb in (0, 4096, 8192, 12288, 16383):
-            midi.pitch_bend(pb)
-            print(f"  sent pitch bend={pb}")
-            time.sleep(0.04)
-        midi.pitch_bend(8192)
-    if wheel_cc is not None:
-        for value in (0, 64, 127):
-            midi.control_change(wheel_cc, value)
-            print(f"  sent CC{wheel_cc}={value}")
-            time.sleep(0.04)
-    midi.note_on(60, 100)
-    print("  sent note-on  60 vel=100")
-    time.sleep(0.25)
-    midi.note_off(60)
-    print("  sent note-off 60")
-    print("Done.")
-
-
 def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Linear QWERTY MIDI controller")
     parser.add_argument(
@@ -66,43 +28,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         action="store_true",
         help="No GUI; run the message loop in this console (Ctrl+C to quit)",
     )
-    parser.add_argument(
-        "--send-test",
-        action="store_true",
-        help="Send MIDI CC/pitch/note test and exit",
-    )
     return parser.parse_args(argv)
-
-
-def _run_send_test(cfg: dict) -> int:
-    import gc
-    from ctypes import WinDLL
-    from ctypes import wintypes
-
-    from midi_out import MidiOut
-
-    winmm = WinDLL("winmm")
-    winmm.timeBeginPeriod.argtypes = [wintypes.UINT]
-    winmm.timeEndPeriod.argtypes = [wintypes.UINT]
-    winmm.timeBeginPeriod(1)
-
-    cc_y_raw = cfg.get("mouse_cc_y", 11)
-    cc_y = None if cc_y_raw in (None, "null") else int(cc_y_raw)
-    mouse_pitch_bend = bool(cfg.get("mouse_pitch_bend", True))
-    wheel_cc = cfg.get("mouse_wheel_cc", 1)
-    wheel_cc_arg = None if wheel_cc in (None, "null") else int(wheel_cc)
-    channel = int(cfg.get("channel", 0))
-    dual_channel = bool(cfg.get("dual_channel", False))
-    channel_high_rows = int(cfg.get("channel_high_rows", 1))
-    extra: list[int] = [channel_high_rows] if dual_channel else []
-    midi = MidiOut(cfg["port"], channel, extra_channels=extra or None)
-    try:
-        send_cc_test(midi, cc_y, wheel_cc_arg, mouse_pitch_bend)
-    finally:
-        midi.close()
-        winmm.timeEndPeriod(1)
-        gc.enable()
-    return 0
 
 
 def _run_console(cfg: dict) -> int:
@@ -180,8 +106,6 @@ def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv if argv is not None else sys.argv[1:])
     cfg = load_config()
 
-    if args.send_test:
-        return _run_send_test(cfg)
     if args.console:
         return _run_console(cfg)
     return _run_gui(cfg)

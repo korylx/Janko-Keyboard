@@ -38,13 +38,13 @@ from overlay_model import (
 class NoteLabelTests(unittest.TestCase):
     def test_extended_janko_default_root_grave_bb_1_is_c3(self) -> None:
         labels = key_labels(make_snapshot(layout="extended_janko", root_note=46))
-        self.assertEqual(labels[VK_OEM_3], ("`", "A#2"))
-        self.assertEqual(labels[VK_1], ("1", "C3"))
-        self.assertEqual(note_name(66), "F#4")
+        self.assertEqual(labels[VK_OEM_3], ("`", "A#1"))
+        self.assertEqual(labels[VK_1], ("1", "C2"))
+        self.assertEqual(note_name(66), "F#3")
 
     def test_janko_root_48_does_not_label_tab_or_caps(self) -> None:
         labels = key_labels(make_snapshot(layout="janko", root_note=48))
-        self.assertEqual(labels[VK_1][1], "C3")
+        self.assertEqual(labels[VK_1][1], "C2")
         self.assertEqual(labels[VK_TAB][1], "")
         self.assertEqual(labels[VK_CAPITAL][1], "")
         self.assertEqual(labels[VK_TAB][0], "Tab")
@@ -58,7 +58,7 @@ class NoteLabelTests(unittest.TestCase):
         f2 = key_labels(
             make_snapshot(layout="extended_janko", root_note=48, f2_hold=True)
         )
-        self.assertEqual(base[VK_1][1], "D3")
+        self.assertEqual(base[VK_1][1], "D2")
         self.assertEqual(f1[VK_1][1], base[VK_1][1])
         self.assertEqual(f2[VK_1][1], base[VK_1][1])
         self.assertEqual(f1[VK_OEM_3][1], base[VK_OEM_3][1])
@@ -100,10 +100,10 @@ class NoteLabelTests(unittest.TestCase):
         win = key_labels(
             make_snapshot(layout="extended_janko", root_note=48, win_hold=True, fn_hold=True)
         )
-        self.assertEqual(lctrl[VK_1][1], "D1")
+        self.assertEqual(lctrl[VK_1][1], "D0")
         self.assertEqual(f1[VK_1][1], base[VK_1][1])
         self.assertEqual(both[VK_1][1], lctrl[VK_1][1])
-        self.assertEqual(lalt[VK_1][1], "D2")
+        self.assertEqual(lalt[VK_1][1], "D1")
         self.assertEqual(f2[VK_1][1], base[VK_1][1])
         self.assertEqual(lalt[VK_A][1], base[VK_A][1])
         self.assertEqual(rctrl[VK_1][1], base[VK_1][1])

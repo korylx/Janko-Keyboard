@@ -13,7 +13,7 @@ Context for AI agents working on this tree. **User-facing** setup and key maps l
 
 | File                                               | Role                                                                                     |
 | -------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `main.py`                                          | Argparse; GUI default; starts `MidiRuntime` + `AppWindow` or `--console` / `--send-test` |
+| `main.py`                                          | Argparse; GUI default; starts `MidiRuntime` + `AppWindow` or `--console`                 |
 | `app_runtime.py`                                   | Win32 message loop (~1 ms hall poll), hooks, raw input, cooperative `request_shutdown()` |
 | `status_sink.py`                                   | Thread-safe status buffer (console / future UI; unused in default GUI)                   |
 | `hook.py`                                          | `KeyboardController`: LL hooks, arm/disarm, notes, sustain, modifiers, cleanup           |
@@ -22,7 +22,16 @@ Context for AI agents working on this tree. **User-facing** setup and key maps l
 | `raw_mouse.py`                                     | Hidden window + Raw Input (mouse + keyboard), `on_key` → hook                            |
 | `attackshark_analog.py`                            | Hall polling / travel (when `hall_effect.enabled`)                                       |
 | `midi_out.py`                                      | WinMM MIDI out                                                                           |
-| `overlay_ui.py` (`AppWindow`) / `overlay_model.py` | Main window: keyboard map and controls (Scroll Lock toggles map visibility)              |
+| `overlay_ui.py` (`AppWindow`) / `overlay_model.py` | Main map window (Scroll Lock toggles visibility)                                         |
+| `overlay_settings.py` (`SettingsWindow`)             | **Settings…** Toplevel: MIDI, window, expression, layout/nav, hall strike tuning        |
+| `strike_estimators.py` / `strike_calibration.py`   | Note-on speed: motion-mean only; optional piecewise cal (`knots`) from sweep or soft/hard |
+| `config_io.py`                                     | `save_config()` — GUI writes selective keys back to `config.json`                        |
+
+**UI split:** Main row = scale, tonic, transpose, RGB, **Settings…**. Rare/setup lives in `SettingsWindow`; do not cram calibration histogram or nav CC back onto the map strip.
+
+**Config persistence:** `KeyboardController.bind_config_storage()` + `_persist_config()`. Settings and main-map scale/RGB/nav/octaves save to `config.json`. Strike cal always persisted under `hall_effect.strike.calibration`. **MIDI `port`** is saved but needs **app restart**; channel/dual_channel update `MidiOut` at runtime.
+
+**Hall strike (current design):** `stroke_max_ms` motion-anchored mean speed → MIDI; depth/accel/modes removed as noise. Cal **replaces** default curve when enabled. Shipped `config.json` may include factory `knots`.
 
 `vendor/HallJoy/` is a **reference** vendor tree—do not treat as part of this app unless the task is explicitly about hall/analog integration.
 
@@ -54,6 +63,23 @@ Context for AI agents working on this tree. **User-facing** setup and key maps l
 - **Caps as a MIDI note while armed** swallows Caps from the OS; mild desync possible without third-party tools.
 - **External Caps remappers** (AutoHotkey `SetCapsLockState`, `CapsLock &` layers, SharpKeys) conflict with this app—exit them before running or debugging; see README § Caps Lock and global remaps.
 
+## Live / chord-reactive physical RGB (do not pursue)
+
+**Decision:** Host-driven per-key on/off on the R85 HE at note or chord speed is **not a feasible product goal** for this app without custom firmware or undocumented vendor RE. Do not add probes, pilots, or features that assume realtime hardware highlighting (e.g. chord-tone maps across octaves, music-follow-style masks).
+
+**What stock gen2 actually offers:**
+
+| Path | Rate | Fit |
+|------|------|-----|
+| **USERPIC + mode 13** (`scale_light_worker`, `ry5088_light`) | ~0.1–0.2 full-map updates/s (flash + 10 s cooldown) | Static scale colors only; see [`docs/scale_rgb.md`](docs/scale_rgb.md). |
+| **Firmware mode 8 (key shadow)** | Realtime | Physical key press only; not MIDI/chord logic. |
+| **Mode 20/22 + host feed** (`SET_AUDIO_VIZ`-class) | ~20–50 Hz | Spectrum/columns; not per-key chord masks. Attack Shark IOT/music-follow uses an undocumented mask path—not implemented in sharkfin (`vendor/sharkfin`). |
+| **Patched FW `0xE8` LED_STREAM** | ~30 fps | Proven in third-party projects only with **binary firmware patch**; out of scope for this controller. |
+
+**Overlay map** tints can follow harmony at full rate; that is UI-only and separate from HID RGB. [`docs/scale_light_streaming.md`](docs/scale_light_streaming.md) records the old experiment ladder—treat step 2+ hardware paths as closed unless the user explicitly reopens firmware/vendor work.
+
+**Reference:** sharkfin `vendor/sharkfin/docs/PROTOCOL.md` (USERPIC commits to flash; endpoint stalls if batched too fast).
+
 ## Tests (from `keyboard/`)
 
 ```bash
@@ -66,8 +92,7 @@ Hook integration and Caps behavior require **manual test on Windows** (GUI smoke
 2. Arm/disarm (Ctrl+Shift+A); status line under the map updates.
 3. Hall board (if enabled): notes follow travel; no stuck notes on disarm.
 4. Scroll Lock hides/shows map; **closing the window** quits and releases MIDI/hooks.
-5. `py -3 main.py --send-test` still sends CC/pitch/note without the GUI.
-6. `py -3 main.py --console` — Ctrl+C quits with cleanup (dev).
+5. `py -3 main.py --console` — Ctrl+C quits with cleanup (dev).
 
 ## Debugging tips
 
@@ -77,5 +102,6 @@ Hook integration and Caps behavior require **manual test on Windows** (GUI smoke
 
 ## When changing behavior
 
-- Update **README.md** if user-visible keys, arm chord, or config keys change.
+- Update **README.md** if user-visible keys, arm chord, config keys, or Settings scope change.
 - Update **this file** only for architecture/invariants agents must keep straight—not for release notes or bug history.
+- New settings controls: add hook setter + snapshot fields on `OverlaySnapshot` + sync in `SettingsWindow.sync_from_snapshot`; prefer persisting via `_persist_config()` unless explicitly session-only.

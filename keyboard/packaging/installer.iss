@@ -2,7 +2,7 @@
 ; Adjust Source paths if your repo layout differs.
 
 #define MyAppName "Linear QWERTY MIDI"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.2.0"
 #define MyAppPublisher "Linear QWERTY MIDI"
 #define MyAppExeName "LinearQwertyMidi.exe"
 
@@ -12,8 +12,8 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
-; Repo root (next to README.md); PyInstaller output stays keyboard\dist\
-OutputDir=..\..
+; Beside this script; PyInstaller output stays keyboard\dist\
+OutputDir=.
 OutputBaseFilename=LinearQwertyMidi-setup
 Compression=lzma2
 SolidCompression=yes

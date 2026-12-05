@@ -266,9 +266,9 @@ def make_snapshot(**overrides: object) -> OverlaySnapshot:
 
 
 def note_name(midi: int) -> str:
-    """Scientific pitch with sharps. MIDI 60 is C4, so 48 is C3 and 66 is F#4."""
+    """Sharps; octave matches common DAW note names (MIDI 60 = C3, like Ableton)."""
     pitch = int(midi)
-    octave = pitch // 12 - 1
+    octave = pitch // 12 - 2
     return f"{_NOTE_NAMES[pitch % 12]}{octave}"
 
 

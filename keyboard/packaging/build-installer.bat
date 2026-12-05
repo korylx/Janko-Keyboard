@@ -38,7 +38,7 @@ if not defined ISCC (
 echo Compiling installer...
 echo   ISCC: %ISCC%
 echo   Script: %~dp0installer.iss
-echo   Output: %~dp0..\..\LinearQwertyMidi-setup.exe
+echo   Output: %~dp0LinearQwertyMidi-setup.exe
 echo.
 "%ISCC%" "%~dp0installer.iss"
 if errorlevel 1 (
@@ -47,7 +47,7 @@ if errorlevel 1 (
   goto :fail
 )
 
-set "SETUP=%~dp0..\..\LinearQwertyMidi-setup.exe"
+set "SETUP=%~dp0LinearQwertyMidi-setup.exe"
 if not exist "%SETUP%" (
   echo ERROR: Expected output not found:
   echo   %SETUP%
@@ -55,7 +55,7 @@ if not exist "%SETUP%" (
 )
 
 echo.
-echo OK — installer at repo root (commit for git users):
+echo OK — installer (upload to GitHub Releases; do not commit):
 echo   %SETUP%
 goto :done
 

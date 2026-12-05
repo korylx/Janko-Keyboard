@@ -69,35 +69,35 @@
         "enabled": true,
         "midi_soft": 15,
         "midi_hard": 127,
-        "signal_soft": 3.268,
-        "signal_hard": 108.366,
+        "signal_soft": 3.694,
+        "signal_hard": 129.563,
         "knots": [
           {
-            "signal": 3.268,
+            "signal": 3.694,
             "midi": 15
           },
           {
-            "signal": 9.512,
+            "signal": 10.557,
             "midi": 34
           },
           {
-            "signal": 16.129,
+            "signal": 20.124,
             "midi": 52
           },
           {
-            "signal": 23.607,
+            "signal": 29.273,
             "midi": 71
           },
           {
-            "signal": 65.498,
+            "signal": 77.186,
             "midi": 90
           },
           {
-            "signal": 89.605,
+            "signal": 104.482,
             "midi": 108
           },
           {
-            "signal": 108.366,
+            "signal": 129.563,
             "midi": 127
           }
         ]
@@ -215,9 +215,9 @@
     "always_on_top": true
   },
   "scale_light": {
-    "enabled": false,
+    "enabled": true,
     "mode": "ionian",
-    "tonic": "C",
+    "tonic": "F",
     "debounce_ms": 400,
     "flash_cooldown_ms": 10000,
     "flash_page_gap_ms": 100,

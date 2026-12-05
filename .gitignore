@@ -5,7 +5,7 @@
 !/.gitignore
 !/keyboard/
 !/README.md
-!/LinearQwertyMidi-setup.exe
+LinearQwertyMidi-setup.exe
 
 # Cursor / dev container (also under keyboard/ if copied)
 .cursor/

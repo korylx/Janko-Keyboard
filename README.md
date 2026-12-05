@@ -6,13 +6,13 @@ Turns a US QWERTY keyboard into a MIDI controller. Layouts: **`extended_janko`**
 
 ## Setup
 
-### End users (portable app)
+### End users
 
-1. **Windows installer (easiest):** run **`LinearQwertyMidi-setup.exe`** at the **top of this repository** (same folder as this README). Then use the Start Menu / desktop shortcut.
-2. Install [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html), create a port named **`loopMIDI Port`** (or change `port` in `config.json` after install to match).
-3. In your DAW, set MIDI input to that loopMIDI port. With `"dual_channel": true`, you can use **two tracks** on the same loopMIDI input: one with **MIDI To** channel 1 (chords: number+Q), one with channel 2 (lead: A+Z). Turn **All Channels** off on those tracks so each synth only hears its row.
+1. Install [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html) and create a port named **`loopMIDI Port`** (or change `port` in `config.json` after install to match yours).
+2. On GitHub, open this repo’s **Releases** tab and download **`LinearQwertyMidi-setup.exe`** from the latest release. Run the installer, then launch **Linear QWERTY MIDI** from the Start Menu or desktop shortcut.
+3. In your DAW, set the MIDI input to that loopMIDI port.
 
-To **prove MIDI is leaving this app** (does not need arm): use **`--send-test`**. In Ableton, CC test shows in MIDI Map only if the loopMIDI input has **Track** and **Remote** checked (Preferences → Link, Tempo & MIDI). Track alone is enough for notes, not for mapping CCs.
+Do not build or run the app from a git clone unless you are developing it — releases are the supported install path.
 
 ## Playing
 
@@ -20,7 +20,7 @@ To **prove MIDI is leaving this app** (does not need arm): use **`--send-test`**
 - When **OFF**, keys type normally except the **Ctrl+Shift+A** chord (that **A** keydown/keyup pair is swallowed).
 - When **ON**, mapped note keys (including `` ` `` on **extended_janko**), Tab, Caps, Shifts, Enter, Backspace, **\\**, Space, F-keys, **LAlt** / **RCtrl** (octave holds), **LCtrl**, **Fn**, Win keys, and arrow keys are swallowed so they do not type into the DAW. MIDI is sent from that same hook. **Fn** and **Win** are swallowed and do nothing.
 - **Space** = MIDI sustain (CC 64), or when `"space_pedal"` is enabled with HE, **continuous CC 64** from key travel (half pedaling) instead of on/off sustain.
-- **Razer/side mouse buttons (while ON):** default **mouse 5** = number+Q, **mouse 4** = A+Z. Swap `mouse_xbutton_low_rows` / `mouse_xbutton_high_rows` if reversed. Clicks are swallowed while armed. **Dual channel on:** each button sends real CC 64 on that row’s MIDI channel (synth sustain). Space and the low-row button both pedal the chord channel; lifting one leaves sustain on if the other is still down. **Dual channel off:** software hold by row (note-off deferred until that button lifts) because one channel cannot split a hardware pedal.
+- **Razer/side mouse buttons (while ON):** default **mouse 5** and **mouse 4** are row sustain helpers. Swap `mouse_xbutton_low_rows` / `mouse_xbutton_high_rows` in `config.json` if they feel reversed. Clicks are swallowed while armed.
 - **Left Alt** (hold) = top rows **−1 oct** (key down, not hall depth). **Left Ctrl** (hold) = top rows **−2 oct**. Holding both does not stack the same step twice. **F1** / **F2** (hold) add a parallel note one octave below / above on the top hand (see F-keys table). **Right Alt** = velocity deltas when HE is off. **Right Ctrl** (hold) = bottom rows **+1 oct**. **Left arrow** (hold) = bottom rows **+2 oct**. **Fn** and **Win** have no musical mapping.
 - **Function keys (while ON)** — see table below. With **`scale_fun_keys`: true** (default on **extended_janko**), see [Scale fun keys](#scale-fun-keys) instead.
 
@@ -60,7 +60,7 @@ On disarm or quit, sustain is released and all notes are panicked.
 
 ## Keyboard map
 
-The app window draws a US ANSI compact keyboard. Each key shows its physical name and its current mapping. Note keys show the live pitch (`D3`, `F#4`), including transpose, the octave for the first keyboard, and hold-octave. Modifier keys show a short action (`−2 oct`, `Sustain`, `CC11`, `bend`). Keys that are down are highlighted. A one-line **status** under the map shows arm state, velocity, and octave holds. **Closing the window quits the application.**
+The app window draws a US ANSI compact keyboard. Each key shows its physical name and its current mapping. Note keys show the live pitch (`D2`, `F#3`, …) using the same octave names as most DAWs (MIDI 60 = C3), including transpose, per-keyboard octave, and hold-octave. Modifier keys show a short action (`−2 oct`, `Sustain`, `CC11`, `bend`). Keys that are down are highlighted. A one-line **status** under the map shows arm state, velocity, and octave holds. **Closing the window quits the application.**
 
 **Scroll Lock** shows or hides the map at any time, armed or not. That key is swallowed, so the DAW does not see it.
 
@@ -124,12 +124,12 @@ With **`true_janko`: true** on janko, **`asdfg`** matches **`12345`** pitches an
 | `true_janko`                     | **`false`** (shipped): spread / classic octave bottom. **`true`**: compact extended or repeating janko (see [Keymaps](#keymaps))                                                      |
 | `arm_chord_vk`                   | Single letter/digit or VK int for **Ctrl+Shift+** arm/disarm (default **`"a"`**)                                                                                                      |
 | `start_armed`                    | If **true** (shipped default), controller starts armed; **Ctrl+Shift+A** disarms                                                                                                      |
-| `root_note`                      | MIDI for **`` ` ``** on extended layouts ( **`1`** = root + 2 ). Shipped **46** → **`` ` `` = Bb2**, **`1` = C3** with transpose **0** in the overlay.                                |
+| `root_note`                      | MIDI for **`` ` ``** on extended layouts ( **`1`** = root + 2 ). Shipped **46** → **`` ` `` = A#1**, **`1` = C2** on the map (DAW-style octave names).                                |
 | `bottom_rows_semitones`          | Added to every bottom-hand pitch (A–Z row and Caps/LShift/Return/RShift on extended layouts). Shipped **2** (whole tone up)                                                           |
 | `channel`                        | MIDI channel 0–15 (0 = channel 1). Chordal rows (number+Q) always use this.                                                                                                           |
-| `dual_channel`                   | If `true`, A+Z notes use `channel_high_rows` on the **same** loopMIDI port (shipped **true**).                                                                                        |
-| `channel_high_rows`              | Lead channel 0–15 when dual is on (1 = MIDI channel 2). Mouse expression, pitch bend, and wheel CC go here. The high-row mouse button sends CC 64 here. Panic still goes to **both**. |
-| `space_sustain_both`             | Dual channel only. If `true` (default), Space sends CC 64 on chord **and** lead. If `false`, Space is chord-only.                                                                     |
+| `dual_channel`                   | Optional: split number+Q vs letter rows onto two MIDI channels on one port (see **Settings…**). Default shipped: **true**.                                                          |
+| `channel_high_rows`              | Second channel (0–15) when `dual_channel` is on.                                                                                                                                    |
+| `space_sustain_both`             | When `dual_channel` is on: if `true` (default), Space sends sustain on both channels.                                                                                              |
 | `mouse_cc_y`                     | CC for vertical mouse (11 = Expression); **`null`** in shipped config (disabled)                                                                                                      |
 | `mouse_pitch_bend`               | If `true`, horizontal mouse is pitch bend (shipped **false**)                                                                                                                         |
 | `mouse_sensitivity`              | CC units per vertical mouse count (default **0.4**)                                                                                                                                   |
