@@ -390,6 +390,9 @@ class KeyboardController:
         self._calibration_sweep_bin_count = 7
         self._config_ref: dict | None = None
         self._config_path: Any = None
+        self._midi_port_name = ""
+        self._overlay_always_on_top = False
+        self._start_armed_pref = bool(start_armed)
         self._hall_analog = hall_analog
         self._hall_actuation_raw = max(1, int(he.get("actuation_raw", 120)))
         self._hall_release_raw = max(0, int(he.get("release_raw", 8)))
@@ -457,8 +460,9 @@ class KeyboardController:
             1, int(sp_cfg.get("chord_change_cc_delta", 14))
         )
         self._space_cc_samples: deque[tuple[float, int]] = deque(maxlen=256)
+        self._space_pedal_enabled = bool(sp_cfg.get("enabled"))
         self._space_he_motion = (
-            bool(sp_cfg.get("enabled"))
+            self._space_pedal_enabled
             and self._hall_cc_for_vk(VK_SPACE) is not None
         )
         self._hall_pitch_bindings: list[_HallPitchBinding] = []
@@ -481,9 +485,9 @@ class KeyboardController:
                 self._hall_pitch_poll_order.append(binding)
         nav_cfg = dict(nav_keys or {})
         self._nav_cc_default: dict[int, int] = {
-            VK_DELETE: 11,
-            VK_PRIOR: 12,
-            VK_NEXT: 13,
+            VK_DELETE: max(0, min(127, int(self._del_cc_cfg.get("cc", 11)))),
+            VK_PRIOR: max(0, min(127, int(nav_cfg.get("page_up_cc", 12)))),
+            VK_NEXT: max(0, min(127, int(nav_cfg.get("page_down_cc", 13)))),
         }
         self._nav_action: dict[int, str] = {
             VK_DELETE: self._coerce_nav_action(
@@ -837,6 +841,65 @@ class KeyboardController:
     def bind_config_storage(self, cfg: dict, config_path: Any) -> None:
         self._config_ref = cfg
         self._config_path = config_path
+        self._midi_port_name = str(cfg.get("port", ""))
+        self._start_armed_pref = bool(cfg.get("start_armed", True))
+        ov = cfg.get("overlay")
+        if isinstance(ov, dict):
+            self._overlay_always_on_top = bool(ov.get("always_on_top", False))
+            if "high_row_octave_offset" in ov:
+                self._high_row_octave_offset = int(ov["high_row_octave_offset"])
+            if "lower_row_octave_offset" in ov:
+                self._lower_row_octave_offset = int(ov["lower_row_octave_offset"])
+
+    def _persist_config(self) -> None:
+        if self._config_ref is None or self._config_path is None:
+            return
+        try:
+            from config_io import save_config
+            from pathlib import Path
+
+            save_config(Path(self._config_path), self._config_ref)
+        except OSError:
+            pass
+
+    def _persist_scale_light(self) -> None:
+        if self._config_ref is None:
+            return
+        from scale_modes import TONIC_UI_CHOICES
+
+        sl = self._config_ref.setdefault("scale_light", {})
+        sl["enabled"] = bool(self.scale_light_enabled)
+        sl["mode"] = str(self._scale_mode)
+        pc = int(self._scale_tonic_pc) % 12
+        sl["tonic"] = TONIC_UI_CHOICES[pc]
+        self._persist_config()
+
+    def _persist_overlay_layout(self) -> None:
+        if self._config_ref is None:
+            return
+        ov = self._config_ref.setdefault("overlay", {})
+        ov["high_row_octave_offset"] = int(self._high_row_octave_offset)
+        ov["lower_row_octave_offset"] = int(self._lower_row_octave_offset)
+        self._persist_config()
+
+    def _persist_nav_keys(self) -> None:
+        if self._config_ref is None:
+            return
+        nav = self._config_ref.setdefault("nav_keys", {})
+        nav["delete"] = str(self._nav_action.get(VK_DELETE, "off"))
+        nav["page_up"] = str(self._nav_action.get(VK_PRIOR, "off"))
+        nav["page_down"] = str(self._nav_action.get(VK_NEXT, "off"))
+        for vk, key in (
+            (VK_PRIOR, "page_up_cc"),
+            (VK_NEXT, "page_down_cc"),
+        ):
+            binding = self._nav_cc_by_vk.get(vk)
+            if binding is not None:
+                nav[key] = int(binding.cc_num)
+        del_b = self._nav_cc_by_vk.get(VK_DELETE)
+        if del_b is not None:
+            self._config_ref.setdefault("del_cc", {})["cc"] = int(del_b.cc_num)
+        self._persist_config()
 
     def _strike_midi_velocity(self, features: StrikeFeatures) -> int:
         self._consume_calibration_capture(features)
@@ -883,18 +946,12 @@ class KeyboardController:
         )
 
     def _persist_strike_calibration(self) -> None:
-        if self._config_ref is None or self._config_path is None:
+        if self._config_ref is None:
             return
-        try:
-            from config_io import save_config
-            from pathlib import Path
-
-            he = self._config_ref.setdefault("hall_effect", {})
-            strike = he.setdefault("strike", {})
-            strike["calibration"] = self._strike_calibration.to_dict()
-            save_config(Path(self._config_path), self._config_ref)
-        except OSError:
-            pass
+        he = self._config_ref.setdefault("hall_effect", {})
+        strike = he.setdefault("strike", {})
+        strike["calibration"] = self._strike_calibration.to_dict()
+        self._persist_config()
 
     def request_strike_calibration_capture(self, which: str) -> None:
         w = str(which).strip().lower()
@@ -960,6 +1017,147 @@ class KeyboardController:
 
     def strike_calibration_sweep_active(self) -> bool:
         return bool(self._calibration_sweep_active)
+
+    def set_hall_actuation_raw(self, raw: int) -> None:
+        from dataclasses import replace
+
+        raw = max(1, min(500, int(raw)))
+        with self._lock:
+            self._hall_actuation_raw = raw
+            if self._hall_release_raw >= raw:
+                self._hall_release_raw = max(0, raw - 8)
+            curve = self._strike_curve.curve
+            self._strike_curve = replace(
+                self._strike_curve,
+                curve=replace(curve, actuation_raw=raw),
+            )
+            if self._hall_analog is not None and hasattr(self._hall_analog, "_actuation_raw"):
+                self._hall_analog._actuation_raw = raw  # noqa: SLF001
+        if self._config_ref is not None:
+            he = self._config_ref.setdefault("hall_effect", {})
+            he["actuation_raw"] = raw
+            self._persist_config()
+        self._emit_status()
+
+    def set_stroke_max_ms(self, ms: float) -> None:
+        from dataclasses import replace
+
+        ms_f = max(2.0, min(500.0, float(ms)))
+        with self._lock:
+            est = self._strike_curve.estimator
+            self._strike_curve = replace(
+                self._strike_curve, estimator=replace(est, stroke_max_ms=ms_f)
+            )
+        if self._config_ref is not None:
+            strike = self._config_ref.setdefault("hall_effect", {}).setdefault("strike", {})
+            strike["stroke_max_ms"] = int(round(ms_f))
+            self._persist_config()
+
+    def set_aftertouch_enabled(self, enabled: bool) -> None:
+        with self._lock:
+            self._aftertouch_enabled = bool(enabled)
+        if self._config_ref is not None:
+            at = self._config_ref.setdefault("aftertouch", {})
+            at["enabled"] = bool(enabled)
+            self._persist_config()
+
+    def set_aftertouch_deadzone(self, deadzone: float) -> None:
+        dz = max(0.0, min(0.9, float(deadzone)))
+        vel_block = dict(self._hall_vel_block)
+        with self._lock:
+            self._aftertouch_curve = TravelCurve.from_dict(
+                {**vel_block, "deadzone": dz}
+            )
+        if self._config_ref is not None:
+            at = self._config_ref.setdefault("aftertouch", {})
+            at["deadzone"] = round(dz, 3)
+            self._persist_config()
+
+    def set_space_pedal_enabled(self, enabled: bool) -> None:
+        en = bool(enabled)
+        with self._lock:
+            self._space_pedal_enabled = en
+            self._space_he_motion = (
+                en
+                and self._hall_cc_for_vk(VK_SPACE) is not None
+                and self._hall_enabled
+            )
+        if self._config_ref is not None:
+            sp = self._config_ref.setdefault("space_pedal", {})
+            sp["enabled"] = en
+            self._persist_config()
+
+    def set_space_pedal_invert(self, invert: bool) -> None:
+        with self._lock:
+            self._space_invert = bool(invert)
+        if self._config_ref is not None:
+            sp = self._config_ref.setdefault("space_pedal", {})
+            sp["invert"] = bool(invert)
+            self._persist_config()
+
+    def _sync_midi_channel_list(self) -> None:
+        chans = [int(self.midi.channel)]
+        if self.dual_channel and self.channel_high_rows not in chans:
+            chans.append(int(self.channel_high_rows))
+        self.midi.channels = chans
+
+    def set_midi_channel(self, channel: int) -> None:
+        ch = max(0, min(15, int(channel)))
+        with self._lock:
+            self.midi.channel = ch
+            self._sync_midi_channel_list()
+        if self._config_ref is not None:
+            self._config_ref["channel"] = ch
+            self._persist_config()
+
+    def set_dual_channel(self, enabled: bool) -> None:
+        with self._lock:
+            self.dual_channel = bool(enabled)
+            self._sync_midi_channel_list()
+        if self._config_ref is not None:
+            self._config_ref["dual_channel"] = bool(enabled)
+            self._persist_config()
+
+    def set_channel_high_rows(self, channel: int) -> None:
+        ch = max(0, min(15, int(channel)))
+        with self._lock:
+            self.channel_high_rows = ch
+            self._sync_midi_channel_list()
+        if self._config_ref is not None:
+            self._config_ref["channel_high_rows"] = ch
+            self._persist_config()
+
+    def set_space_sustain_both(self, enabled: bool) -> None:
+        with self._lock:
+            self.space_sustain_both = bool(enabled)
+        if self._config_ref is not None:
+            self._config_ref["space_sustain_both"] = bool(enabled)
+            self._persist_config()
+
+    def set_midi_port_name(self, port_name: str) -> None:
+        name = str(port_name).strip()
+        if not name:
+            return
+        self._midi_port_name = name
+        if self._config_ref is not None:
+            self._config_ref["port"] = name
+            self._persist_config()
+
+    def set_overlay_always_on_top(self, enabled: bool) -> None:
+        self._overlay_always_on_top = bool(enabled)
+        if self._config_ref is not None:
+            ov = self._config_ref.setdefault("overlay", {})
+            ov["always_on_top"] = bool(enabled)
+            self._persist_config()
+
+    def set_start_armed_pref(self, enabled: bool) -> None:
+        self._start_armed_pref = bool(enabled)
+        if self._config_ref is not None:
+            self._config_ref["start_armed"] = bool(enabled)
+            self._persist_config()
+
+    def settings_stroke_max_ms(self) -> float:
+        return float(self._strike_curve.estimator.stroke_max_ms)
 
     def _hall_uses_raw_note_on(self) -> bool:
         return (
@@ -2155,6 +2353,7 @@ class KeyboardController:
         with self._lock:
             self.scale_light_enabled = bool(enabled)
         self.request_scale_light_refresh()
+        self._persist_scale_light()
 
     def set_scale_mode(self, mode: str) -> None:
         changed = False
@@ -2165,6 +2364,7 @@ class KeyboardController:
                 changed = True
         if changed:
             self.request_scale_light_refresh()
+            self._persist_scale_light()
 
     def set_scale_tonic_pc(self, pc: int) -> None:
         changed = False
@@ -2175,18 +2375,21 @@ class KeyboardController:
                 changed = True
         if changed:
             self.request_scale_light_refresh()
+            self._persist_scale_light()
 
     def set_high_row_octave_offset(self, semitones: int) -> None:
         with self._lock:
             self._high_row_octave_offset = int(semitones)
         self.request_scale_light_refresh()
         self._emit_status()
+        self._persist_overlay_layout()
 
     def set_lower_row_octave_offset(self, semitones: int) -> None:
         with self._lock:
             self._lower_row_octave_offset = int(semitones)
         self.request_scale_light_refresh()
         self._emit_status()
+        self._persist_overlay_layout()
 
     @staticmethod
     def _coerce_nav_action(action: str, vk: int) -> str:
@@ -2280,11 +2483,13 @@ class KeyboardController:
                 self._ensure_nav_cc_binding(vk, self._nav_cc_default[VK_DELETE])
             elif action in ("pitch_up", "pitch_down"):
                 self._apply_nav_pitch_mode(vk, action)
+        self._persist_nav_keys()
 
     def set_nav_cc_number(self, vk: int, cc: int) -> None:
         cc = max(0, min(127, int(cc)))
         with self._lock:
             self._ensure_nav_cc_binding(vk, cc)
+        self._persist_nav_keys()
 
     def _clamp_transpose(self, semitones: int) -> int:
         return max(-24, min(24, int(semitones)))
@@ -2426,6 +2631,19 @@ class KeyboardController:
                 strike_cal_sweep_active=self._calibration_sweep_active,
                 strike_cal_sweep_samples=self.strike_calibration_sweep_samples(),
                 strike_cal_sweep_min_samples=MIN_SWEEP_SAMPLES,
+                settings_midi_port=str(self._midi_port_name),
+                settings_midi_channel=int(self.midi.channel),
+                settings_dual_channel=bool(self.dual_channel),
+                settings_channel_high_rows=int(self.channel_high_rows),
+                settings_space_sustain_both=bool(self.space_sustain_both),
+                settings_actuation_raw=int(self._hall_actuation_raw),
+                settings_stroke_max_ms=int(round(self.settings_stroke_max_ms())),
+                settings_aftertouch_enabled=bool(self._aftertouch_enabled),
+                settings_aftertouch_deadzone=float(self._aftertouch_curve.deadzone),
+                settings_space_pedal_enabled=bool(self._space_pedal_enabled),
+                settings_space_pedal_invert=bool(self._space_invert),
+                settings_overlay_always_on_top=bool(self._overlay_always_on_top),
+                settings_start_armed=bool(self._start_armed_pref),
             )
 
     def _overlay_cc_number(self, vk: int) -> int | None:

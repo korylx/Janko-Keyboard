@@ -195,6 +195,19 @@ class OverlaySnapshot:
     strike_cal_sweep_active: bool = False
     strike_cal_sweep_samples: tuple[float, ...] = ()
     strike_cal_sweep_min_samples: int = 15
+    settings_midi_port: str = ""
+    settings_midi_channel: int = 0
+    settings_dual_channel: bool = True
+    settings_channel_high_rows: int = 1
+    settings_space_sustain_both: bool = True
+    settings_actuation_raw: int = 150
+    settings_stroke_max_ms: int = 200
+    settings_aftertouch_enabled: bool = True
+    settings_aftertouch_deadzone: float = 0.4
+    settings_space_pedal_enabled: bool = True
+    settings_space_pedal_invert: bool = False
+    settings_overlay_always_on_top: bool = False
+    settings_start_armed: bool = True
 
 
 def make_snapshot(**overrides: object) -> OverlaySnapshot:

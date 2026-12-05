@@ -1,0 +1,1042 @@
+"""Secondary settings Toplevel: layout, nav keys, hall velocity calibration."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from nav_key_actions import (
+    NAV_KEY_ACTION_CHOICES,
+    ROW_OCTAVE_SEMITONE_CHOICES,
+    nav_action_id_from_label,
+    nav_action_label,
+    parse_row_octave_ui,
+)
+from overlay_model import VK_DELETE, VK_NEXT, VK_PRIOR, OverlaySnapshot
+from overlay_ui import (
+    _BG,
+    _CAP,
+    _COMBO_STYLE,
+    _KEY,
+    _KEY_EDGE,
+    _STATUS_FG,
+    _attach_overlay_combobox,
+    _no_takefocus,
+)
+
+
+class SettingsWindow:
+    def __init__(self, controller: Any) -> None:
+        self._controller = controller
+        self._parent: Any = None
+        self._top: Any = None
+        self.syncing: dict[str, bool] = {"v": False}
+        self._hall_frame: Any = None
+        self._hall_off_label: Any = None
+        self._top_oct_var: Any = None
+        self._low_oct_var: Any = None
+        self._del_nav_var: Any = None
+        self._pgup_nav_var: Any = None
+        self._pgdn_nav_var: Any = None
+        self._nav_cc_vars: dict[int, Any] = {}
+        self._nav_cc_entries: dict[int, Any] = {}
+        self._refresh_nav_cc_fields: Any = None
+        self._cal_soft_var: Any = None
+        self._cal_hard_var: Any = None
+        self._cal_use_var: Any = None
+        self._cal_soft_spin: Any = None
+        self._cal_hard_spin: Any = None
+        self._cal_status: Any = None
+        self._cal_finish_btn: Any = None
+        self._cal_hist_sig: list[tuple[float, ...] | None] = [None]
+        self._draw_cal_histogram: Any = None
+        self._set_cal_armed: Any = None
+        self._cal_editing: dict[str, bool] = {"active": False}
+        self._port_var: Any = None
+        self._chord_ch_var: Any = None
+        self._high_ch_var: Any = None
+        self._dual_ch_var: Any = None
+        self._space_both_var: Any = None
+        self._actuation_var: Any = None
+        self._stroke_max_var: Any = None
+        self._at_enabled_var: Any = None
+        self._at_dz_var: Any = None
+        self._space_en_var: Any = None
+        self._space_inv_var: Any = None
+        self._topmost_var: Any = None
+        self._start_armed_var: Any = None
+
+    def is_open(self) -> bool:
+        if self._top is None:
+            return False
+        try:
+            return bool(self._top.winfo_exists())
+        except Exception:
+            return False
+
+    def open_or_raise(self, parent: Any) -> None:
+        if self.is_open():
+            self._top.lift()
+            return
+        self._parent = parent
+        self._build(parent)
+        try:
+            snap = self._controller.overlay_snapshot()
+            self.sync_from_snapshot(snap, armed=snap.armed)
+        except Exception:
+            pass
+
+    def close(self) -> None:
+        if not self.is_open():
+            self._top = None
+            return
+        try:
+            self._top.destroy()
+        except Exception:
+            pass
+        self._top = None
+
+    def _build(self, parent: Any) -> None:
+        import tkinter as tk
+        import tkinter.ttk as ttk
+
+        top = tk.Toplevel(parent)
+        top.title("Linear QWERTY MIDI — Settings")
+        top.configure(bg=_BG)
+        top.geometry("480x640")
+        top.minsize(400, 400)
+        top.transient(parent)
+        self._top = top
+
+        def on_close() -> None:
+            self.close()
+
+        top.protocol("WM_DELETE_WINDOW", on_close)
+
+        nav_labels = [name for _, name in NAV_KEY_ACTION_CHOICES]
+        body = tk.Frame(top, bg=_BG)
+        body.pack(fill="both", expand=True, padx=8, pady=8)
+
+        def midi_port_choices() -> list[str]:
+            try:
+                from midi_out import list_outputs
+
+                return [name for _, name in list_outputs()]
+            except Exception:
+                return []
+
+        midi_fr = tk.LabelFrame(body, text="MIDI", bg=_BG, fg=_STATUS_FG, padx=6, pady=6)
+        midi_fr.pack(fill="x", pady=(0, 8))
+        port_row = tk.Frame(midi_fr, bg=_BG)
+        port_row.pack(fill="x", pady=(0, 4))
+        tk.Label(port_row, text="Port", bg=_BG, fg=_STATUS_FG).pack(side="left", padx=(4, 4))
+        port_var = tk.StringVar(value="")
+        self._port_var = port_var
+        port_names = midi_port_choices()
+        port_box = ttk.Combobox(
+            port_row,
+            textvariable=port_var,
+            values=port_names,
+            width=32,
+            style=_COMBO_STYLE,
+        )
+        port_box.pack(side="left", fill="x", expand=True, padx=2)
+        _no_takefocus(port_box)
+        tk.Label(midi_fr, text="Port changes apply after restart.", bg=_BG, fg=_STATUS_FG).pack(
+            anchor="w", padx=4
+        )
+        ch_row = tk.Frame(midi_fr, bg=_BG)
+        ch_row.pack(fill="x", pady=(4, 0))
+        tk.Label(ch_row, text="Chord ch", bg=_BG, fg=_STATUS_FG).pack(side="left", padx=(4, 2))
+        chord_ch_var = tk.StringVar(value="1")
+        self._chord_ch_var = chord_ch_var
+        chord_spin = tk.Spinbox(
+            ch_row,
+            from_=1,
+            to=16,
+            textvariable=chord_ch_var,
+            width=4,
+            justify="center",
+            bg=_KEY,
+            fg=_CAP,
+            buttonbackground=_KEY_EDGE,
+            highlightthickness=0,
+            bd=1,
+            relief="solid",
+            command=lambda: on_chord_ch(),
+        )
+        chord_spin.pack(side="left", padx=2)
+        _no_takefocus(chord_spin)
+        dual_ch_var = tk.IntVar(value=1)
+        self._dual_ch_var = dual_ch_var
+        dual_chk = tk.Checkbutton(
+            ch_row,
+            text="Dual ch",
+            variable=dual_ch_var,
+            bg=_BG,
+            fg=_STATUS_FG,
+            selectcolor=_KEY,
+            activebackground=_BG,
+            command=lambda: on_dual_ch(),
+        )
+        dual_chk.pack(side="left", padx=(10, 4))
+        _no_takefocus(dual_chk)
+        tk.Label(ch_row, text="Lead ch", bg=_BG, fg=_STATUS_FG).pack(side="left", padx=(8, 2))
+        high_ch_var = tk.StringVar(value="2")
+        self._high_ch_var = high_ch_var
+        high_spin = tk.Spinbox(
+            ch_row,
+            from_=1,
+            to=16,
+            textvariable=high_ch_var,
+            width=4,
+            justify="center",
+            bg=_KEY,
+            fg=_CAP,
+            buttonbackground=_KEY_EDGE,
+            highlightthickness=0,
+            bd=1,
+            relief="solid",
+            command=lambda: on_high_ch(),
+        )
+        high_spin.pack(side="left", padx=2)
+        _no_takefocus(high_spin)
+        space_both_var = tk.IntVar(value=1)
+        self._space_both_var = space_both_var
+        both_chk = tk.Checkbutton(
+            ch_row,
+            text="Space on both",
+            variable=space_both_var,
+            bg=_BG,
+            fg=_STATUS_FG,
+            selectcolor=_KEY,
+            command=lambda: on_space_both(),
+        )
+        both_chk.pack(side="left", padx=(10, 4))
+        _no_takefocus(both_chk)
+
+        def on_port(_event: object = None) -> None:
+            if self.syncing["v"]:
+                return
+            self._controller.set_midi_port_name(port_var.get())
+
+        def on_chord_ch(_event: object = None) -> None:
+            if self.syncing["v"]:
+                return
+            try:
+                self._controller.set_midi_channel(int(chord_ch_var.get()) - 1)
+            except ValueError:
+                pass
+
+        def on_dual_ch() -> None:
+            if self.syncing["v"]:
+                return
+            self._controller.set_dual_channel(bool(dual_ch_var.get()))
+
+        def on_high_ch(_event: object = None) -> None:
+            if self.syncing["v"]:
+                return
+            try:
+                self._controller.set_channel_high_rows(int(high_ch_var.get()) - 1)
+            except ValueError:
+                pass
+
+        def on_space_both() -> None:
+            if self.syncing["v"]:
+                return
+            self._controller.set_space_sustain_both(bool(space_both_var.get()))
+
+        port_box.bind("<<ComboboxSelected>>", on_port)
+        port_box.bind("<FocusOut>", on_port)
+        chord_spin.bind("<FocusOut>", on_chord_ch)
+        chord_spin.bind("<Return>", on_chord_ch)
+        high_spin.bind("<FocusOut>", on_high_ch)
+        high_spin.bind("<Return>", on_high_ch)
+
+        win_fr = tk.LabelFrame(body, text="Window", bg=_BG, fg=_STATUS_FG, padx=6, pady=6)
+        win_fr.pack(fill="x", pady=(0, 8))
+        win_row = tk.Frame(win_fr, bg=_BG)
+        win_row.pack(fill="x")
+        topmost_var = tk.IntVar(value=0)
+        self._topmost_var = topmost_var
+
+        def on_topmost() -> None:
+            if self.syncing["v"]:
+                return
+            self._controller.set_overlay_always_on_top(bool(topmost_var.get()))
+
+        tk.Checkbutton(
+            win_row,
+            text="Map always on top",
+            variable=topmost_var,
+            command=on_topmost,
+            bg=_BG,
+            fg=_STATUS_FG,
+            selectcolor=_KEY,
+        ).pack(side="left", padx=4)
+        start_armed_var = tk.IntVar(value=1)
+        self._start_armed_var = start_armed_var
+
+        def on_start_armed() -> None:
+            if self.syncing["v"]:
+                return
+            self._controller.set_start_armed_pref(bool(start_armed_var.get()))
+
+        tk.Checkbutton(
+            win_row,
+            text="Start armed on launch",
+            variable=start_armed_var,
+            command=on_start_armed,
+            bg=_BG,
+            fg=_STATUS_FG,
+            selectcolor=_KEY,
+        ).pack(side="left", padx=(12, 4))
+
+        expr_fr = tk.LabelFrame(
+            body, text="Expression", bg=_BG, fg=_STATUS_FG, padx=6, pady=6
+        )
+        expr_fr.pack(fill="x", pady=(0, 8))
+        expr_row = tk.Frame(expr_fr, bg=_BG)
+        expr_row.pack(fill="x")
+        at_enabled_var = tk.IntVar(value=1)
+        self._at_enabled_var = at_enabled_var
+
+        def on_at_en() -> None:
+            if self.syncing["v"]:
+                return
+            self._controller.set_aftertouch_enabled(bool(at_enabled_var.get()))
+
+        tk.Checkbutton(
+            expr_row,
+            text="Aftertouch",
+            variable=at_enabled_var,
+            command=on_at_en,
+            bg=_BG,
+            fg=_STATUS_FG,
+            selectcolor=_KEY,
+        ).pack(side="left", padx=4)
+        tk.Label(expr_row, text="AT deadzone", bg=_BG, fg=_STATUS_FG).pack(
+            side="left", padx=(12, 2)
+        )
+        at_dz_var = tk.StringVar(value="0.4")
+        self._at_dz_var = at_dz_var
+        at_dz_spin = tk.Spinbox(
+            expr_row,
+            from_=0.0,
+            to=0.5,
+            increment=0.05,
+            textvariable=at_dz_var,
+            width=5,
+            format="%.2f",
+            bg=_KEY,
+            fg=_CAP,
+            buttonbackground=_KEY_EDGE,
+            highlightthickness=0,
+            bd=1,
+            relief="solid",
+        )
+        at_dz_spin.pack(side="left", padx=2)
+        _no_takefocus(at_dz_spin)
+        space_en_var = tk.IntVar(value=1)
+        self._space_en_var = space_en_var
+        space_inv_var = tk.IntVar(value=0)
+        self._space_inv_var = space_inv_var
+
+        def on_at_dz(_event: object = None) -> None:
+            if self.syncing["v"]:
+                return
+            try:
+                self._controller.set_aftertouch_deadzone(float(at_dz_var.get()))
+            except ValueError:
+                pass
+
+        def on_space_en() -> None:
+            if self.syncing["v"]:
+                return
+            self._controller.set_space_pedal_enabled(bool(space_en_var.get()))
+
+        def on_space_inv() -> None:
+            if self.syncing["v"]:
+                return
+            self._controller.set_space_pedal_invert(bool(space_inv_var.get()))
+
+        at_dz_spin.bind("<FocusOut>", on_at_dz)
+        at_dz_spin.bind("<Return>", on_at_dz)
+        expr_row2 = tk.Frame(expr_fr, bg=_BG)
+        expr_row2.pack(fill="x", pady=(4, 0))
+        tk.Checkbutton(
+            expr_row2,
+            text="Space half-pedal (hall)",
+            variable=space_en_var,
+            command=on_space_en,
+            bg=_BG,
+            fg=_STATUS_FG,
+            selectcolor=_KEY,
+        ).pack(side="left", padx=4)
+        tk.Checkbutton(
+            expr_row2,
+            text="Invert space pedal",
+            variable=space_inv_var,
+            command=on_space_inv,
+            bg=_BG,
+            fg=_STATUS_FG,
+            selectcolor=_KEY,
+        ).pack(side="left", padx=(12, 4))
+
+        layout_fr = tk.LabelFrame(
+            body, text="Layout", bg=_BG, fg=_STATUS_FG, padx=6, pady=6
+        )
+        layout_fr.pack(fill="x", pady=(0, 8))
+        layout_row = tk.Frame(layout_fr, bg=_BG)
+        layout_row.pack(fill="x")
+        tk.Label(layout_row, text="Top oct", bg=_BG, fg=_STATUS_FG).pack(
+            side="left", padx=(4, 4)
+        )
+        top_oct_var = tk.StringVar(value="+0")
+        self._top_oct_var = top_oct_var
+        top_oct_box = ttk.Combobox(
+            layout_row,
+            textvariable=top_oct_var,
+            values=list(ROW_OCTAVE_SEMITONE_CHOICES),
+            state="readonly",
+            width=4,
+            style=_COMBO_STYLE,
+        )
+        top_oct_box.pack(side="left", padx=2)
+        _attach_overlay_combobox(top_oct_box, list_rows=len(ROW_OCTAVE_SEMITONE_CHOICES))
+        _no_takefocus(top_oct_box)
+        tk.Label(layout_row, text="Low oct", bg=_BG, fg=_STATUS_FG).pack(
+            side="left", padx=(12, 4)
+        )
+        low_oct_var = tk.StringVar(value="+0")
+        self._low_oct_var = low_oct_var
+        low_oct_box = ttk.Combobox(
+            layout_row,
+            textvariable=low_oct_var,
+            values=list(ROW_OCTAVE_SEMITONE_CHOICES),
+            state="readonly",
+            width=4,
+            style=_COMBO_STYLE,
+        )
+        low_oct_box.pack(side="left", padx=2)
+        _attach_overlay_combobox(low_oct_box, list_rows=len(ROW_OCTAVE_SEMITONE_CHOICES))
+        _no_takefocus(low_oct_box)
+
+        nav_fr = tk.LabelFrame(
+            body, text="Navigation keys", bg=_BG, fg=_STATUS_FG, padx=6, pady=6
+        )
+        nav_fr.pack(fill="x", pady=(0, 8))
+        nav_row = tk.Frame(nav_fr, bg=_BG)
+        nav_row.pack(fill="x")
+
+        nav_cc_vars: dict[int, tk.StringVar] = {}
+        nav_cc_entries: dict[int, tk.Spinbox] = {}
+        self._nav_cc_vars = nav_cc_vars
+        self._nav_cc_entries = nav_cc_entries
+
+        del_nav_var = tk.StringVar(value=nav_labels[1])
+        pgup_nav_var = tk.StringVar(value=nav_action_label("pitch_up"))  # type: ignore[arg-type]
+        pgdn_nav_var = tk.StringVar(value=nav_action_label("pitch_down"))  # type: ignore[arg-type]
+        self._del_nav_var = del_nav_var
+        self._pgup_nav_var = pgup_nav_var
+        self._pgdn_nav_var = pgdn_nav_var
+
+        def refresh_nav_cc_fields() -> None:
+            for vk, var in (
+                (VK_DELETE, del_nav_var),
+                (VK_PRIOR, pgup_nav_var),
+                (VK_NEXT, pgdn_nav_var),
+            ):
+                entry = nav_cc_entries[vk]
+                show = nav_action_id_from_label(var.get()) == "cc"
+                if show and not entry.winfo_ismapped():
+                    entry.pack(side="left", padx=(0, 6))
+                elif not show and entry.winfo_ismapped():
+                    entry.pack_forget()
+
+        self._refresh_nav_cc_fields = refresh_nav_cc_fields
+
+        def add_nav_combo(side_label: str, var: tk.StringVar, vk: int) -> None:
+            group = tk.Frame(nav_row, bg=_BG)
+            group.pack(side="left", padx=(4, 0))
+            tk.Label(group, text=side_label, bg=_BG, fg=_STATUS_FG).pack(
+                side="left", padx=(0, 2)
+            )
+            box = ttk.Combobox(
+                group,
+                textvariable=var,
+                values=nav_labels,
+                state="readonly",
+                width=9,
+                style=_COMBO_STYLE,
+            )
+            box.pack(side="left", padx=2)
+            _attach_overlay_combobox(box, list_rows=len(nav_labels))
+            _no_takefocus(box)
+            default_cc = {VK_DELETE: "11", VK_PRIOR: "12", VK_NEXT: "13"}.get(vk, "11")
+            cc_var = tk.StringVar(value=default_cc)
+            nav_cc_vars[vk] = cc_var
+            cc_spin = tk.Spinbox(
+                group,
+                from_=0,
+                to=127,
+                increment=1,
+                textvariable=cc_var,
+                width=4,
+                justify="center",
+                bg=_KEY,
+                fg=_CAP,
+                buttonbackground=_KEY_EDGE,
+                highlightthickness=0,
+                bd=1,
+                relief="solid",
+            )
+            nav_cc_entries[vk] = cc_spin
+            _no_takefocus(cc_spin)
+
+            def on_cc(_event: object = None) -> None:
+                if self.syncing["v"]:
+                    return
+                if nav_action_id_from_label(var.get()) != "cc":
+                    return
+                try:
+                    self._controller.set_nav_cc_number(vk, int(cc_var.get()))
+                except ValueError:
+                    pass
+
+            def on_sel(_event: object = None) -> None:
+                if self.syncing["v"]:
+                    return
+                aid = nav_action_id_from_label(var.get())
+                self._controller.set_nav_key_action(vk, aid)
+                refresh_nav_cc_fields()
+
+            box.bind("<<ComboboxSelected>>", on_sel)
+            cc_spin.bind("<FocusOut>", on_cc)
+            cc_spin.bind("<Return>", on_cc)
+            cc_spin.bind("<ButtonRelease-1>", lambda _e: top.after_idle(on_cc))
+
+        add_nav_combo("Del", del_nav_var, VK_DELETE)
+        add_nav_combo("PgUp", pgup_nav_var, VK_PRIOR)
+        add_nav_combo("PgDn", pgdn_nav_var, VK_NEXT)
+        refresh_nav_cc_fields()
+
+        def on_top_oct(_event: object = None) -> None:
+            if self.syncing["v"]:
+                return
+            try:
+                self._controller.set_high_row_octave_offset(
+                    parse_row_octave_ui(top_oct_var.get())
+                )
+            except ValueError:
+                pass
+
+        def on_low_oct(_event: object = None) -> None:
+            if self.syncing["v"]:
+                return
+            try:
+                self._controller.set_lower_row_octave_offset(
+                    parse_row_octave_ui(low_oct_var.get())
+                )
+            except ValueError:
+                pass
+
+        top_oct_box.bind("<<ComboboxSelected>>", on_top_oct)
+        low_oct_box.bind("<<ComboboxSelected>>", on_low_oct)
+
+        hall_off = tk.Label(
+            body,
+            text="Hall effect not active (velocity uses humanize/fixed).",
+            bg=_BG,
+            fg=_STATUS_FG,
+            anchor="w",
+        )
+        self._hall_off_label = hall_off
+
+        hall_fr = tk.LabelFrame(
+            body, text="Strike velocity", bg=_BG, fg=_STATUS_FG, padx=6, pady=6
+        )
+        self._hall_frame = hall_fr
+
+        tune_row = tk.Frame(hall_fr, bg=_BG)
+        tune_row.pack(fill="x", pady=(0, 6))
+        tk.Label(tune_row, text="Actuation raw", bg=_BG, fg=_STATUS_FG).pack(
+            side="left", padx=(4, 2)
+        )
+        actuation_var = tk.StringVar(value="150")
+        self._actuation_var = actuation_var
+        act_spin = tk.Spinbox(
+            tune_row,
+            from_=20,
+            to=400,
+            textvariable=actuation_var,
+            width=5,
+            justify="center",
+            bg=_KEY,
+            fg=_CAP,
+            buttonbackground=_KEY_EDGE,
+            highlightthickness=0,
+            bd=1,
+            relief="solid",
+        )
+        act_spin.pack(side="left", padx=2)
+        _no_takefocus(act_spin)
+        tk.Label(tune_row, text="Stroke max ms", bg=_BG, fg=_STATUS_FG).pack(
+            side="left", padx=(12, 2)
+        )
+        stroke_max_var = tk.StringVar(value="200")
+        self._stroke_max_var = stroke_max_var
+        stroke_spin = tk.Spinbox(
+            tune_row,
+            from_=20,
+            to=400,
+            textvariable=stroke_max_var,
+            width=5,
+            justify="center",
+            bg=_KEY,
+            fg=_CAP,
+            buttonbackground=_KEY_EDGE,
+            highlightthickness=0,
+            bd=1,
+            relief="solid",
+        )
+        stroke_spin.pack(side="left", padx=2)
+        _no_takefocus(stroke_spin)
+
+        def on_actuation(_event: object = None) -> None:
+            if self.syncing["v"]:
+                return
+            try:
+                self._controller.set_hall_actuation_raw(int(actuation_var.get()))
+            except ValueError:
+                pass
+
+        def on_stroke_max(_event: object = None) -> None:
+            if self.syncing["v"]:
+                return
+            try:
+                self._controller.set_stroke_max_ms(float(stroke_max_var.get()))
+            except ValueError:
+                pass
+
+        act_spin.bind("<FocusOut>", on_actuation)
+        act_spin.bind("<Return>", on_actuation)
+        stroke_spin.bind("<FocusOut>", on_stroke_max)
+        stroke_spin.bind("<Return>", on_stroke_max)
+
+        cal_row = tk.Frame(hall_fr, bg=_BG)
+        cal_row.pack(fill="x", pady=(0, 4))
+        cal_soft_var = tk.StringVar(value="45")
+        cal_hard_var = tk.StringVar(value="108")
+        cal_use_var = tk.IntVar(value=0)
+        self._cal_soft_var = cal_soft_var
+        self._cal_hard_var = cal_hard_var
+        self._cal_use_var = cal_use_var
+
+        tk.Label(cal_row, text="Vel soft", bg=_BG, fg=_STATUS_FG).pack(
+            side="left", padx=(4, 2)
+        )
+        cal_soft_spin = tk.Spinbox(
+            cal_row,
+            from_=1,
+            to=127,
+            textvariable=cal_soft_var,
+            width=4,
+            justify="center",
+            bg=_KEY,
+            fg=_CAP,
+            buttonbackground=_KEY_EDGE,
+            highlightthickness=0,
+            bd=1,
+            relief="solid",
+        )
+        cal_soft_spin.pack(side="left", padx=2)
+        self._cal_soft_spin = cal_soft_spin
+        tk.Label(cal_row, text="hard", bg=_BG, fg=_STATUS_FG).pack(
+            side="left", padx=(6, 2)
+        )
+        cal_hard_spin = tk.Spinbox(
+            cal_row,
+            from_=1,
+            to=127,
+            textvariable=cal_hard_var,
+            width=4,
+            justify="center",
+            bg=_KEY,
+            fg=_CAP,
+            buttonbackground=_KEY_EDGE,
+            highlightthickness=0,
+            bd=1,
+            relief="solid",
+        )
+        cal_hard_spin.pack(side="left", padx=2)
+        self._cal_hard_spin = cal_hard_spin
+        cal_use_chk = tk.Checkbutton(
+            cal_row,
+            text="Calibrate",
+            variable=cal_use_var,
+            bg=_BG,
+            fg=_STATUS_FG,
+            selectcolor=_KEY,
+            activebackground=_BG,
+            activeforeground=_STATUS_FG,
+        )
+        cal_use_chk.pack(side="left", padx=(8, 4))
+        _no_takefocus(cal_use_chk)
+
+        def on_capture(which: str) -> None:
+            if self.syncing["v"]:
+                return
+            self._controller.request_strike_calibration_capture(which)
+
+        for label, which in (("Cap soft", "soft"), ("Cap hard", "hard")):
+            btn = tk.Button(
+                cal_row,
+                text=label,
+                command=lambda w=which: on_capture(w),
+                bg=_KEY,
+                fg=_CAP,
+                activebackground=_KEY_EDGE,
+                activeforeground=_CAP,
+                relief="solid",
+                bd=1,
+            )
+            btn.pack(side="left", padx=2)
+            _no_takefocus(btn)
+
+        cal_status = tk.Label(cal_row, text="", bg=_BG, fg=_STATUS_FG, anchor="w")
+        cal_status.pack(side="left", fill="x", expand=True, padx=(8, 4))
+        self._cal_status = cal_status
+
+        sweep_row = tk.Frame(hall_fr, bg=_BG)
+        sweep_row.pack(fill="x", pady=(4, 2))
+        cal_bins_var = tk.StringVar(value="7")
+        tk.Label(sweep_row, text="Bins", bg=_BG, fg=_STATUS_FG).pack(
+            side="left", padx=(4, 2)
+        )
+        cal_bins_spin = tk.Spinbox(
+            sweep_row,
+            from_=5,
+            to=9,
+            textvariable=cal_bins_var,
+            width=3,
+            justify="center",
+            bg=_KEY,
+            fg=_CAP,
+            buttonbackground=_KEY_EDGE,
+            highlightthickness=0,
+            bd=1,
+            relief="solid",
+        )
+        cal_bins_spin.pack(side="left", padx=2)
+        _no_takefocus(cal_bins_spin)
+
+        def sweep_n_bins() -> int:
+            try:
+                return max(5, min(9, int(cal_bins_var.get())))
+            except ValueError:
+                return 7
+
+        def on_sweep_start() -> None:
+            if self.syncing["v"]:
+                return
+            self._controller.start_strike_calibration_sweep(n_bins=sweep_n_bins())
+
+        def on_sweep_finish() -> None:
+            if self.syncing["v"]:
+                return
+            self._controller.finish_strike_calibration_sweep()
+
+        cal_finish_btn = tk.Button(
+            sweep_row,
+            text="Finish sweep",
+            state="disabled",
+            command=on_sweep_finish,
+            bg=_KEY,
+            fg=_CAP,
+            activebackground=_KEY_EDGE,
+            activeforeground=_CAP,
+            relief="solid",
+            bd=1,
+        )
+        self._cal_finish_btn = cal_finish_btn
+        cal_sweep_btn = tk.Button(
+            sweep_row,
+            text="Sweep start",
+            command=on_sweep_start,
+            bg=_KEY,
+            fg=_CAP,
+            activebackground=_KEY_EDGE,
+            activeforeground=_CAP,
+            relief="solid",
+            bd=1,
+        )
+        cal_sweep_btn.pack(side="left", padx=(8, 2))
+        _no_takefocus(cal_sweep_btn)
+        cal_finish_btn.pack(side="left", padx=2)
+        _no_takefocus(cal_finish_btn)
+
+        hist_w, hist_h = 400, 48
+        cal_hist = tk.Canvas(
+            hall_fr,
+            width=hist_w,
+            height=hist_h,
+            bg=_KEY,
+            highlightthickness=1,
+            highlightbackground=_KEY_EDGE,
+        )
+        cal_hist.pack(fill="x", pady=(4, 0))
+
+        def draw_cal_histogram(samples: tuple[float, ...]) -> None:
+            cal_hist.delete("all")
+            if not samples:
+                cal_hist.create_text(
+                    hist_w // 2,
+                    hist_h // 2,
+                    text="(sweep histogram)",
+                    fill=_STATUS_FG,
+                )
+                return
+            lo = min(samples)
+            hi = max(samples)
+            span = hi - lo
+            if span < 1e-6:
+                span = 1.0
+            nb = 12
+            counts = [0] * nb
+            for s in samples:
+                t = (float(s) - lo) / span
+                t = max(0.0, min(1.0, t))
+                idx = min(nb - 1, int(t * nb))
+                counts[idx] += 1
+            max_c = max(counts) or 1
+            bar_w = hist_w / nb
+            for i, c in enumerate(counts):
+                if c <= 0:
+                    continue
+                h = max(2, int((c / max_c) * (hist_h - 8)))
+                x0 = i * bar_w + 1
+                x1 = (i + 1) * bar_w - 1
+                y1 = hist_h - 4
+                y0 = y1 - h
+                cal_hist.create_rectangle(x0, y0, x1, y1, fill=_CAP, outline="")
+
+        self._draw_cal_histogram = draw_cal_histogram
+
+        cal_armed_gate = {"armed": False}
+
+        def blur_cal_spin_focus() -> None:
+            self._cal_editing["active"] = False
+            try:
+                top.focus_set()
+            except Exception:
+                pass
+
+        def set_cal_armed(armed: bool) -> None:
+            if cal_armed_gate["armed"] == armed:
+                return
+            cal_armed_gate["armed"] = armed
+            if armed:
+                top.after_idle(blur_cal_spin_focus)
+
+        self._set_cal_armed = set_cal_armed
+
+        def on_cal_midi(_event: object = None) -> None:
+            if self.syncing["v"]:
+                return
+            try:
+                soft = int(cal_soft_var.get())
+                hard = int(cal_hard_var.get())
+            except ValueError:
+                return
+            self._controller.set_strike_calibration_midi(midi_soft=soft, midi_hard=hard)
+
+        def on_cal_use() -> None:
+            if self.syncing["v"]:
+                return
+            self._controller.set_strike_calibration_enabled(bool(cal_use_var.get()))
+
+        def on_cal_key(event: object) -> str | None:
+            if cal_armed_gate["armed"]:
+                return "break"
+            if getattr(event, "keysym", "") == "Escape":
+                self._cal_editing["active"] = False
+                on_cal_midi()
+                blur_cal_spin_focus()
+                return "break"
+            return None
+
+        def on_cal_focus_in(_event: object = None) -> str | None:
+            if cal_armed_gate["armed"]:
+                top.after_idle(blur_cal_spin_focus)
+                return "break"
+            self._cal_editing["active"] = True
+            return None
+
+        def on_cal_focus_out(_event: object = None) -> None:
+            if cal_armed_gate["armed"]:
+                return
+            self._cal_editing["active"] = False
+            on_cal_midi()
+
+        for spin in (cal_soft_spin, cal_hard_spin):
+            spin.bind("<FocusIn>", on_cal_focus_in)
+            spin.bind("<FocusOut>", on_cal_focus_out)
+            spin.bind("<KeyPress>", on_cal_key, add="+")
+            spin.bind("<Return>", on_cal_midi)
+            spin.bind("<ButtonRelease-1>", lambda _e: top.after_idle(on_cal_midi))
+        cal_use_chk.configure(command=on_cal_use)
+
+    def sync_from_snapshot(self, snap: OverlaySnapshot, *, armed: bool) -> None:
+        if not self.is_open():
+            return
+        if snap.hall_velocity:
+            self._hall_off_label.pack_forget()
+            if not self._hall_frame.winfo_ismapped():
+                self._hall_frame.pack(fill="x", pady=(0, 4))
+        else:
+            if self._hall_frame.winfo_ismapped():
+                self._hall_frame.pack_forget()
+            if not self._hall_off_label.winfo_ismapped():
+                self._hall_off_label.pack(fill="x", pady=(0, 4))
+
+        self.syncing["v"] = True
+        try:
+            want_top = f"{int(snap.high_row_octave_offset):+d}"
+            if (
+                self._top_oct_var is not None
+                and want_top in ROW_OCTAVE_SEMITONE_CHOICES
+                and self._top_oct_var.get() != want_top
+            ):
+                self._top_oct_var.set(want_top)
+            want_low = f"{int(snap.lower_row_octave_offset):+d}"
+            if (
+                self._low_oct_var is not None
+                and want_low in ROW_OCTAVE_SEMITONE_CHOICES
+                and self._low_oct_var.get() != want_low
+            ):
+                self._low_oct_var.set(want_low)
+            for var, action in (
+                (self._del_nav_var, snap.nav_delete_action),
+                (self._pgup_nav_var, snap.nav_pgup_action),
+                (self._pgdn_nav_var, snap.nav_pgdn_action),
+            ):
+                if var is None:
+                    continue
+                label = nav_action_label(action)  # type: ignore[arg-type]
+                if var.get() != label:
+                    var.set(label)
+            for vk, cc_num in (
+                (VK_DELETE, snap.del_cc),
+                (VK_PRIOR, snap.pgup_cc),
+                (VK_NEXT, snap.pgdn_cc),
+            ):
+                if cc_num is not None:
+                    want_cc = str(int(cc_num))
+                    cc_var = self._nav_cc_vars.get(vk)
+                    if cc_var is not None and cc_var.get() != want_cc:
+                        cc_var.set(want_cc)
+            if self._refresh_nav_cc_fields is not None:
+                self._refresh_nav_cc_fields()
+
+            if self._port_var is not None and snap.settings_midi_port:
+                if self._port_var.get() != snap.settings_midi_port:
+                    self._port_var.set(snap.settings_midi_port)
+            if self._chord_ch_var is not None:
+                want_ch = str(int(snap.settings_midi_channel) + 1)
+                if self._chord_ch_var.get() != want_ch:
+                    self._chord_ch_var.set(want_ch)
+            if self._high_ch_var is not None:
+                want_hi = str(int(snap.settings_channel_high_rows) + 1)
+                if self._high_ch_var.get() != want_hi:
+                    self._high_ch_var.set(want_hi)
+            if self._dual_ch_var is not None:
+                want_dual = 1 if snap.settings_dual_channel else 0
+                if int(self._dual_ch_var.get()) != want_dual:
+                    self._dual_ch_var.set(want_dual)
+            if self._space_both_var is not None:
+                want_both = 1 if snap.settings_space_sustain_both else 0
+                if int(self._space_both_var.get()) != want_both:
+                    self._space_both_var.set(want_both)
+            if self._topmost_var is not None:
+                want_topmost = 1 if snap.settings_overlay_always_on_top else 0
+                if int(self._topmost_var.get()) != want_topmost:
+                    self._topmost_var.set(want_topmost)
+            if self._start_armed_var is not None:
+                want_sa = 1 if snap.settings_start_armed else 0
+                if int(self._start_armed_var.get()) != want_sa:
+                    self._start_armed_var.set(want_sa)
+            if self._at_enabled_var is not None:
+                want_at = 1 if snap.settings_aftertouch_enabled else 0
+                if int(self._at_enabled_var.get()) != want_at:
+                    self._at_enabled_var.set(want_at)
+            if self._at_dz_var is not None:
+                want_dz = f"{snap.settings_aftertouch_deadzone:.2f}"
+                if self._at_dz_var.get() != want_dz:
+                    self._at_dz_var.set(want_dz)
+            if self._space_en_var is not None:
+                want_sp = 1 if snap.settings_space_pedal_enabled else 0
+                if int(self._space_en_var.get()) != want_sp:
+                    self._space_en_var.set(want_sp)
+            if self._space_inv_var is not None:
+                want_inv = 1 if snap.settings_space_pedal_invert else 0
+                if int(self._space_inv_var.get()) != want_inv:
+                    self._space_inv_var.set(want_inv)
+            if self._actuation_var is not None:
+                want_act = str(int(snap.settings_actuation_raw))
+                if self._actuation_var.get() != want_act:
+                    self._actuation_var.set(want_act)
+            if self._stroke_max_var is not None:
+                want_st = str(int(snap.settings_stroke_max_ms))
+                if self._stroke_max_var.get() != want_st:
+                    self._stroke_max_var.set(want_st)
+
+            if snap.hall_velocity and self._set_cal_armed is not None:
+                self._set_cal_armed(armed)
+                if not self._cal_editing["active"]:
+                    want_soft = str(int(snap.strike_cal_midi_soft))
+                    want_hard = str(int(snap.strike_cal_midi_hard))
+                    if (
+                        self._cal_soft_var is not None
+                        and self._cal_soft_var.get() != want_soft
+                    ):
+                        self._cal_soft_var.set(want_soft)
+                    if (
+                        self._cal_hard_var is not None
+                        and self._cal_hard_var.get() != want_hard
+                    ):
+                        self._cal_hard_var.set(want_hard)
+                if self._cal_use_var is not None:
+                    want_use = 1 if snap.strike_cal_enabled else 0
+                    if int(self._cal_use_var.get()) != want_use:
+                        self._cal_use_var.set(want_use)
+                sig_bits = []
+                if snap.strike_cal_signal_soft > 0 or snap.strike_cal_hint:
+                    sig_bits.append(f"soft@{snap.strike_cal_signal_soft:.1f}")
+                if snap.strike_cal_signal_hard > snap.strike_cal_signal_soft:
+                    sig_bits.append(f"hard@{snap.strike_cal_signal_hard:.1f}")
+                hint = snap.strike_cal_hint or (
+                    " · ".join(sig_bits) if sig_bits else ""
+                )
+                if self._cal_status is not None and self._cal_status.cget("text") != hint:
+                    self._cal_status.config(text=hint)
+                min_s = int(snap.strike_cal_sweep_min_samples)
+                n_sweep = len(snap.strike_cal_sweep_samples)
+                finish_state = (
+                    "normal"
+                    if snap.strike_cal_sweep_active and n_sweep >= min_s
+                    else "disabled"
+                )
+                if (
+                    self._cal_finish_btn is not None
+                    and str(self._cal_finish_btn.cget("state")) != finish_state
+                ):
+                    self._cal_finish_btn.config(state=finish_state)
+                hist_sig = snap.strike_cal_sweep_samples
+                if (
+                    self._draw_cal_histogram is not None
+                    and hist_sig != self._cal_hist_sig[0]
+                ):
+                    self._cal_hist_sig[0] = hist_sig
+                    self._draw_cal_histogram(hist_sig)
+        finally:
+            self.syncing["v"] = False

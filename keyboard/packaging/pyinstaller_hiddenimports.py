@@ -6,6 +6,7 @@ from __future__ import annotations
 APP_MODULES: tuple[str, ...] = (
     "app_runtime",
     "overlay_ui",
+    "overlay_settings",
     "overlay_model",
     "hook",
     "keymap",

@@ -70,7 +70,7 @@ The app window draws a US ANSI compact keyboard. Each key shows its physical nam
 
 `enabled` is the initial visibility. If `overlay` is missing, or a field is missing, that field is off. `always_on_top` keeps the map above the DAW. The window does not take keyboard focus.
 
-**Scale / RGB (R85 HE):** use the overlay **Scale**, **Tonic**, and **RGB** controls to highlight in-scale keys on the physical keyboard; see [docs/scale_rgb.md](docs/scale_rgb.md). Requires `hall_effect.enabled` and USB.
+**Scale / RGB (R85 HE):** use the map window **Scale**, **Tonic**, and **RGB** for in-scale highlights; see [docs/scale_rgb.md](docs/scale_rgb.md). Requires `hall_effect.enabled` and USB. **Settings…** (separate window): MIDI port/channels, window options, aftertouch/space pedal, row octaves, nav keys, actuation/`stroke_max_ms`, strike calibration. Most controls save to `config.json` (MIDI **port** needs restart).
 
 ## Keymaps
 
@@ -163,7 +163,7 @@ Additional hall tuning keys (`strike_window_ms`, `input_mode`, `poll_interval_ms
 | `hall_effect.velocity.min` / `max` / `speed_raw_per_ms_full` | Map mean stroke speed → MIDI (depth at note-on is not used) |
 | `hall_effect.velocity.deadzone` / `curve` | Strike speed mapping curve |
 | `hall_effect.strike.stroke_max_ms` | Motion-anchored cap (default **200** ms); mean speed from motion onset to note-on |
-| `hall_effect.strike.calibration` | Optional strike remap (**replaces** the default speed curve when enabled). **Cap soft/hard** = quick two-point map. **Sweep start → Finish** = record 15+ strikes (soft→hard); bins median speed into `knots` (piecewise MIDI). Live histogram in map window. `midi_soft` / `midi_hard` = output range; `knots` persisted in config. **Off by default.** |
+| `hall_effect.strike.calibration` | Optional strike remap (**replaces** the default speed curve when enabled). Configure in **Settings…** → Strike velocity: **Cap soft/hard**, **Sweep start/Finish** (15+ strikes), histogram → `knots`. `midi_soft` / `midi_hard` = output range. **Off by default** in code; shipped `config.json` may include factory knots. |
 | `aftertouch.enabled` | Polyphonic aftertouch from travel while keys are held (needs `hall_effect.enabled`) |
 | `aftertouch.min_change` | Minimum pressure change before sending aftertouch (default **2**) |
 | `aftertouch.deadzone` | Normalized deadzone on 0..1 span after raw floor (default **0.2**, same idea as `del_cc`) |
