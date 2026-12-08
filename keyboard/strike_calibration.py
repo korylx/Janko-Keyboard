@@ -1,4 +1,4 @@
-"""User strike calibration → MIDI velocity (linear endpoints or binned sweep knots)."""
+"""User strike calibration → MIDI velocity (quantile-map sweep, variance-aware refinement, or endpoints)."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from velocity_sample import clamp_velocity
 from strike_estimators import StrikeFeatures
 
 MIN_SWEEP_SAMPLES = 15
+MIN_CLUSTER_SAMPLES = 3
 MIN_SAMPLES_PER_BIN = 3
 
 
@@ -25,6 +26,13 @@ class SweepBuildResult:
     knots: list[StrikeCalibKnot]
     warnings: list[str]
     bin_signals: list[list[float]]
+
+
+@dataclass(frozen=True)
+class RepeatCluster:
+    samples: tuple[float, ...]
+    median: float
+    spread: float
 
 
 @dataclass
@@ -158,43 +166,99 @@ def _map_piecewise_linear(signal: float, knots: Sequence[StrikeCalibKnot]) -> in
     return clamp_velocity(knots[-1].midi)
 
 
-def _median(vals: Sequence[float]) -> float:
-    if not vals:
-        return 0.0
-    return float(statistics.median(vals))
-
-
-def _split_equal_count(sorted_vals: list[float], n_bins: int) -> list[list[float]]:
+def _percentile(sorted_vals: Sequence[float], q: float) -> float:
+    """Linear-interpolated empirical quantile for q in [0.0, 1.0]."""
     n = len(sorted_vals)
-    if n_bins < 1:
-        return [sorted_vals]
-    bins: list[list[float]] = []
-    start = 0
-    for i in range(n_bins):
-        end = start + (n - start) // (n_bins - i)
-        chunk = sorted_vals[start:end]
-        if chunk:
-            bins.append(chunk)
-        start = end
-    return bins
+    if n == 0:
+        return 0.0
+    if n == 1:
+        return float(sorted_vals[0])
+    q = max(0.0, min(1.0, float(q)))
+    pos = q * (n - 1)
+    lo = int(pos)
+    hi = min(n - 1, lo + 1)
+    frac = pos - lo
+    return float(sorted_vals[lo]) * (1.0 - frac) + float(sorted_vals[hi]) * frac
 
 
-def _merge_small_bins(bins: list[list[float]], min_count: int) -> list[list[float]]:
-    if not bins:
-        return []
-    out: list[list[float]] = []
-    pending: list[float] = []
-    for b in bins:
-        pending.extend(b)
-        if len(pending) >= min_count:
-            out.append(pending)
-            pending = []
-    if pending:
-        if out:
-            out[-1].extend(pending)
-        else:
-            out.append(pending)
+def _dedupe_monotone_knots(knots: Sequence[StrikeCalibKnot]) -> list[StrikeCalibKnot]:
+    if len(knots) <= 2:
+        return _sort_knots(list(knots))
+    ordered = _sort_knots(list(knots))
+    out: list[StrikeCalibKnot] = [ordered[0]]
+    for k in ordered[1:-1]:
+        if k.signal > out[-1].signal + 1e-6:
+            out.append(k)
+    last = ordered[-1]
+    if last.signal > out[-1].signal + 1e-6:
+        out.append(last)
+    elif len(out) >= 2:
+        out[-1] = StrikeCalibKnot(signal=out[-1].signal, midi=max(out[-1].midi, last.midi))
     return out
+
+
+def build_knots_quantile_map(
+    samples: Sequence[float],
+    *,
+    midi_lo: int,
+    midi_hi: int,
+    n_knots: int = 7,
+    min_total: int = MIN_SWEEP_SAMPLES,
+    p_lo: float = 0.02,
+    p_hi: float = 0.98,
+) -> SweepBuildResult:
+    """CSP-style quantile map: knots at empirical CDF quantiles → rank-preserving MIDI."""
+    vals = [float(v) for v in samples if v >= 0.0]
+    warnings: list[str] = []
+    if len(vals) < min_total:
+        return SweepBuildResult(
+            knots=[],
+            warnings=[f"Need at least {min_total} strikes (have {len(vals)})"],
+            bin_signals=[],
+        )
+    vals.sort()
+    p_lo = max(0.0, min(0.2, float(p_lo)))
+    p_hi = max(p_lo + 0.1, min(1.0, float(p_hi)))
+    sig_lo = _percentile(vals, p_lo)
+    sig_hi = _percentile(vals, p_hi)
+    if sig_hi - sig_lo <= 1e-6:
+        return SweepBuildResult(
+            knots=[],
+            warnings=["Not enough spread for 2 knots; play softer and harder strikes"],
+            bin_signals=[vals],
+        )
+
+    nk = max(2, min(int(n_knots), 15))
+    lo_m = min(int(midi_lo), int(midi_hi))
+    hi_m = max(int(midi_lo), int(midi_hi))
+    raw_knots: list[StrikeCalibKnot] = []
+    for i in range(nk):
+        q = i / (nk - 1)
+        p = p_lo + q * (p_hi - p_lo)
+        sig = _percentile(vals, p)
+        midi = clamp_velocity(lo_m + q * (hi_m - lo_m))
+        raw_knots.append(StrikeCalibKnot(signal=sig, midi=midi))
+
+    knots = _dedupe_monotone_knots(raw_knots)
+    if len(knots) < 2:
+        return SweepBuildResult(
+            knots=[],
+            warnings=["Not enough spread for 2 knots; play softer and harder strikes"],
+            bin_signals=[vals],
+        )
+
+    sig_span = knots[-1].signal - knots[0].signal
+    if sig_span > 1e-6 and len(knots) >= 2:
+        top_gap = knots[-1].signal - knots[-2].signal
+        if top_gap / sig_span < 0.05:
+            warnings.append("flat top: hardest strikes look saturated")
+        max_gap = max(
+            knots[i + 1].signal - knots[i].signal for i in range(len(knots) - 1)
+        )
+        if max_gap / sig_span > 0.45:
+            warnings.append("sparse gap in sweep; play a few mid-range strikes")
+
+    return SweepBuildResult(knots=knots, warnings=warnings, bin_signals=[vals])
 
 
 def build_knots_from_sweep(
@@ -206,55 +270,142 @@ def build_knots_from_sweep(
     min_total: int = MIN_SWEEP_SAMPLES,
     min_per_bin: int = MIN_SAMPLES_PER_BIN,
 ) -> SweepBuildResult:
-    """Equal-count bins on sorted signals → median signal, evenly spaced MIDI."""
-    vals = [float(v) for v in samples if v >= 0.0]
-    warnings: list[str] = []
-    if len(vals) < min_total:
-        return SweepBuildResult(
-            knots=[],
-            warnings=[f"Need at least {min_total} strikes (have {len(vals)})"],
-            bin_signals=[],
-        )
-    vals.sort()
-    n_bins = max(2, min(int(n_bins), 9))
-    raw_bins = _split_equal_count(vals, n_bins)
-    merged = _merge_small_bins(raw_bins, min_per_bin)
-    if len(merged) < 2:
-        return SweepBuildResult(
-            knots=[],
-            warnings=["Not enough spread for 2 bins; play softer and harder strikes"],
-            bin_signals=merged,
-        )
-    lo_m = min(midi_lo, midi_hi)
-    hi_m = max(midi_lo, midi_hi)
-    nb = len(merged)
-    knots: list[StrikeCalibKnot] = []
-    for i, bin_vals in enumerate(merged):
-        if nb == 1:
-            t = 0.5
+    """Deprecated alias for build_knots_quantile_map (replaces equal-count bins)."""
+    del min_per_bin
+    return build_knots_quantile_map(
+        samples,
+        midi_lo=midi_lo,
+        midi_hi=midi_hi,
+        n_knots=n_bins,
+        min_total=min_total,
+    )
+
+
+def summarize_cluster(samples: Sequence[float]) -> RepeatCluster:
+    """Compute robust center (median) and spread (half-IQR / MAD) for same-intent repeats."""
+    vals = sorted(float(v) for v in samples if v >= 0.0)
+    if not vals:
+        return RepeatCluster(samples=(), median=0.0, spread=0.0)
+    med = float(statistics.median(vals))
+    if len(vals) < 2:
+        return RepeatCluster(samples=tuple(vals), median=med, spread=0.0)
+    q25 = _percentile(vals, 0.25)
+    q75 = _percentile(vals, 0.75)
+    half_iqr = 0.5 * max(0.0, q75 - q25)
+    devs = sorted(abs(v - med) for v in vals)
+    mad_scaled = 1.4826 * float(statistics.median(devs))
+    spread = max(half_iqr, mad_scaled)
+    return RepeatCluster(samples=tuple(vals), median=med, spread=spread)
+
+
+def merge_overlapping_clusters(
+    clusters: Sequence[RepeatCluster],
+    *,
+    kappa: float = 0.5,
+) -> list[RepeatCluster]:
+    """Merge adjacent repeat clusters whose centers are within kappa*(sigma_i + sigma_{i+1})."""
+    valid = [c for c in clusters if len(c.samples) > 0]
+    if len(valid) <= 1:
+        return list(valid)
+    ordered = sorted(valid, key=lambda c: c.median)
+    merged: list[RepeatCluster] = [ordered[0]]
+    for nxt in ordered[1:]:
+        prev = merged[-1]
+        thresh = max(0.0, float(kappa)) * (prev.spread + nxt.spread)
+        if abs(nxt.median - prev.median) < thresh:
+            merged[-1] = summarize_cluster(prev.samples + nxt.samples)
         else:
-            t = i / (nb - 1)
-        midi = clamp_velocity(lo_m + t * (hi_m - lo_m))
-        knots.append(StrikeCalibKnot(signal=_median(bin_vals), midi=midi))
+            merged.append(nxt)
+    return merged
 
-    knots = _sort_knots(knots)
-    sig_span = knots[-1].signal - knots[0].signal
-    if sig_span > 1e-6 and len(knots) >= 2:
-        top_gap = knots[-1].signal - knots[-2].signal
-        if top_gap / sig_span < 0.05:
-            warnings.append("flat top: hardest bins look saturated")
-    for i, bin_vals in enumerate(merged):
-        if len(bin_vals) < 2:
-            continue
-        try:
-            q = statistics.quantiles(bin_vals, n=4, method="inclusive")
-            iqr = q[2] - q[0]
-        except statistics.StatisticsError:
-            iqr = max(bin_vals) - min(bin_vals)
-        if sig_span > 1e-6 and iqr / sig_span > 0.35:
-            warnings.append(f"wide bin {i + 1}: inconsistent strikes in that band")
 
-    return SweepBuildResult(knots=knots, warnings=warnings, bin_signals=merged)
+def refine_knots_with_clusters(
+    knots: Sequence[StrikeCalibKnot],
+    clusters: Sequence[RepeatCluster],
+    *,
+    midi_lo: int,
+    midi_hi: int,
+    alpha: float = 1.5,
+) -> list[StrikeCalibKnot]:
+    """Warp knot MIDI outputs: flatten slope where repeat spread is high, expand where reliable."""
+    ordered = _sort_knots(list(knots))
+    if len(ordered) < 2:
+        return ordered
+    merged = merge_overlapping_clusters(clusters)
+    if not merged:
+        return ordered
+
+    lo_m = min(int(midi_lo), int(midi_hi))
+    hi_m = max(int(midi_lo), int(midi_hi))
+    total_midi = hi_m - lo_m
+    if total_midi <= 0:
+        return ordered
+
+    sig_span = max(1e-6, ordered[-1].signal - ordered[0].signal)
+    # Reference neighbor gap per cluster for normalizing spread.
+    gaps: list[float] = []
+    if len(merged) == 1:
+        gaps.append(sig_span * 0.5)
+    else:
+        for i, c in enumerate(merged):
+            d_left = c.median - merged[i - 1].median if i > 0 else float("inf")
+            d_right = merged[i + 1].median - c.median if i + 1 < len(merged) else float("inf")
+            gaps.append(max(1e-6, min(d_left, d_right)))
+
+    seg_weights: list[float] = []
+    for i in range(len(ordered) - 1):
+        a, b = ordered[i], ordered[i + 1]
+        base_dm = max(0.5, float(b.midi - a.midi))
+        s_mid = 0.5 * (a.signal + b.signal)
+        noise_ratio = 0.0
+        for c, gap in zip(merged, gaps):
+            band = max(c.spread, 1e-6)
+            # Gaussian/triangular proximity to cluster band [median - spread, median + spread].
+            dist = abs(s_mid - c.median)
+            if dist <= 1.5 * band or (a.signal <= c.median <= b.signal):
+                influence = max(0.25, 1.0 - dist / (2.0 * band))
+                noise_ratio = max(noise_ratio, influence * (c.spread / gap))
+        scale = 1.0 / (1.0 + max(0.0, float(alpha)) * noise_ratio)
+        seg_weights.append(base_dm * scale)
+
+    weight_sum = sum(seg_weights)
+    if weight_sum <= 1e-9:
+        return ordered
+
+    warped: list[StrikeCalibKnot] = [StrikeCalibKnot(signal=ordered[0].signal, midi=lo_m)]
+    acc = 0.0
+    for i in range(len(ordered) - 2):
+        acc += seg_weights[i]
+        m = clamp_velocity(lo_m + (acc / weight_sum) * total_midi)
+        m = max(warped[-1].midi, min(hi_m, m))
+        warped.append(StrikeCalibKnot(signal=ordered[i + 1].signal, midi=m))
+    warped.append(StrikeCalibKnot(signal=ordered[-1].signal, midi=hi_m))
+    return warped
+
+
+def bias_knots(
+    knots: Sequence[StrikeCalibKnot],
+    *,
+    gamma: float,
+) -> list[StrikeCalibKnot]:
+    """CSP-style Stronger (gamma > 1) / Lighter (gamma < 1) curve bias keeping endpoints fixed."""
+    ordered = _sort_knots(list(knots))
+    if len(ordered) <= 2:
+        return ordered
+    g = max(0.25, min(4.0, float(gamma)))
+    lo_m = ordered[0].midi
+    hi_m = ordered[-1].midi
+    span = hi_m - lo_m
+    if span <= 0:
+        return ordered
+    out: list[StrikeCalibKnot] = [ordered[0]]
+    for k in ordered[1:-1]:
+        t = max(0.0, min(1.0, (k.midi - lo_m) / span))
+        m = clamp_velocity(lo_m + (t ** g) * span)
+        m = max(out[-1].midi, min(hi_m, m))
+        out.append(StrikeCalibKnot(signal=k.signal, midi=m))
+    out.append(ordered[-1])
+    return out
 
 
 def apply_calibration(features: StrikeFeatures, calib: StrikeCalibration) -> int:

@@ -53,12 +53,17 @@ from scale_fun_keys import (
 from space_cc_motion import space_cc_motion_triggered
 from travel_curve import TravelCurve, cc127_from_raw_range, pitch_bend_from_raw_range
 from strike_calibration import (
+    MIN_CLUSTER_SAMPLES,
     MIN_SWEEP_SAMPLES,
+    RepeatCluster,
     StrikeCalibKnot,
     StrikeCalibration,
     apply_calibration,
-    build_knots_from_sweep,
+    bias_knots,
+    build_knots_quantile_map,
+    refine_knots_with_clusters,
     strike_signal,
+    summarize_cluster,
 )
 from strike_estimators import StrikeFeatures
 from strike_velocity import HallStrikeConfig
@@ -388,6 +393,12 @@ class KeyboardController:
         self._calibration_sweep_active = False
         self._calibration_sweep_samples: list[float] = []
         self._calibration_sweep_bin_count = 7
+        self._calibration_base_knots: list[StrikeCalibKnot] = list(
+            self._strike_calibration.knots
+        )
+        self._calibration_cluster_active = False
+        self._calibration_cluster_samples: list[float] = []
+        self._calibration_clusters: list[RepeatCluster] = []
         self._config_ref: dict | None = None
         self._config_path: Any = None
         self._midi_port_name = ""
@@ -923,12 +934,23 @@ class KeyboardController:
             self._persist_strike_calibration()
         if self._calibration_sweep_active:
             self._calibration_sweep_samples.append(sig)
-            if len(self._calibration_sweep_samples) > 64:
+            if len(self._calibration_sweep_samples) > 256:
                 self._calibration_sweep_samples.pop(0)
             n = len(self._calibration_sweep_samples)
             need = MIN_SWEEP_SAMPLES
             self._strike_calibration.ready_hint = (
                 f"sweep {n}/{need}…" if n < need else f"sweep {n} — Finish when ready"
+            )
+        if self._calibration_cluster_active:
+            self._calibration_cluster_samples.append(sig)
+            if len(self._calibration_cluster_samples) > 64:
+                self._calibration_cluster_samples.pop(0)
+            n = len(self._calibration_cluster_samples)
+            need = MIN_CLUSTER_SAMPLES
+            self._strike_calibration.ready_hint = (
+                f"cluster {n}/{need}…"
+                if n < need
+                else f"cluster {n} — Finish when ready"
             )
 
     def _sync_strike_calibration_two_knots(self) -> None:
@@ -975,29 +997,41 @@ class KeyboardController:
 
     def start_strike_calibration_sweep(self, *, n_bins: int = 7) -> None:
         self._calibration_sweep_active = True
+        self._calibration_cluster_active = False
         self._calibration_sweep_samples.clear()
-        self._calibration_sweep_bin_count = max(2, min(9, int(n_bins)))
+        self._calibration_sweep_bin_count = max(2, min(15, int(n_bins)))
         self._calibration_capture = None
         self._strike_calibration.ready_hint = (
-            f"Play soft→hard ({MIN_SWEEP_SAMPLES}+ notes)…"
+            f"Play freely soft→hard ({MIN_SWEEP_SAMPLES}+ notes)…"
         )
 
     def finish_strike_calibration_sweep(self) -> str:
         self._calibration_sweep_active = False
         midi_lo = int(self._strike_calibration.midi_soft)
         midi_hi = int(self._strike_calibration.midi_hard)
-        result = build_knots_from_sweep(
+        result = build_knots_quantile_map(
             self._calibration_sweep_samples,
             midi_lo=midi_lo,
             midi_hi=midi_hi,
-            n_bins=self._calibration_sweep_bin_count,
+            n_knots=self._calibration_sweep_bin_count,
         )
         if result.knots:
-            self._strike_calibration.set_knots(result.knots)
+            self._calibration_base_knots = list(result.knots)
+            knots = result.knots
+            if self._calibration_clusters:
+                knots = refine_knots_with_clusters(
+                    knots,
+                    self._calibration_clusters,
+                    midi_lo=midi_lo,
+                    midi_hi=midi_hi,
+                )
+            self._strike_calibration.set_knots(knots)
             self._strike_calibration.enabled = True
-            knot_note = f"{len(result.knots)} knots"
+            knot_note = f"{len(knots)} knots"
             warn = "; ".join(result.warnings) if result.warnings else ""
-            hint = f"sweep OK: {knot_note}"
+            hint = f"quantile OK: {knot_note}"
+            if self._calibration_clusters:
+                hint = f"{hint} + {len(self._calibration_clusters)} cluster(s)"
             if warn:
                 hint = f"{hint} — {warn}"
             self._strike_calibration.ready_hint = hint
@@ -1006,6 +1040,73 @@ class KeyboardController:
         err = "; ".join(result.warnings) if result.warnings else "sweep failed"
         self._strike_calibration.ready_hint = err
         return err
+
+    def start_strike_calibration_cluster(self) -> None:
+        self._calibration_cluster_active = True
+        self._calibration_sweep_active = False
+        self._calibration_cluster_samples.clear()
+        self._calibration_capture = None
+        self._strike_calibration.ready_hint = (
+            f"Repeat same dynamic ({MIN_CLUSTER_SAMPLES}+ notes)…"
+        )
+
+    def finish_strike_calibration_cluster(self) -> str:
+        self._calibration_cluster_active = False
+        if len(self._calibration_cluster_samples) < MIN_CLUSTER_SAMPLES:
+            err = (
+                f"Need at least {MIN_CLUSTER_SAMPLES} repeats "
+                f"(have {len(self._calibration_cluster_samples)})"
+            )
+            self._strike_calibration.ready_hint = err
+            return err
+        cluster = summarize_cluster(self._calibration_cluster_samples)
+        self._calibration_clusters.append(cluster)
+        self._calibration_cluster_samples.clear()
+        base = self._calibration_base_knots or list(self._strike_calibration.knots)
+        if len(base) >= 2:
+            midi_lo = int(self._strike_calibration.midi_soft)
+            midi_hi = int(self._strike_calibration.midi_hard)
+            refined = refine_knots_with_clusters(
+                base,
+                self._calibration_clusters,
+                midi_lo=midi_lo,
+                midi_hi=midi_hi,
+            )
+            self._strike_calibration.set_knots(refined)
+            self._strike_calibration.enabled = True
+            self._persist_strike_calibration()
+        hint = (
+            f"{len(self._calibration_clusters)} cluster(s): "
+            f"μ={cluster.median:.1f}, σ={cluster.spread:.1f}"
+        )
+        self._strike_calibration.ready_hint = hint
+        return hint
+
+    def clear_strike_calibration_clusters(self) -> None:
+        self._calibration_cluster_active = False
+        self._calibration_cluster_samples.clear()
+        self._calibration_clusters.clear()
+        if len(self._calibration_base_knots) >= 2:
+            self._strike_calibration.set_knots(self._calibration_base_knots)
+            self._persist_strike_calibration()
+        self._strike_calibration.ready_hint = "clusters cleared"
+
+    def bias_strike_calibration(self, direction: str) -> None:
+        if len(self._strike_calibration.knots) < 2:
+            self._strike_calibration.ready_hint = "Run sweep first to bias curve"
+            return
+        d = str(direction).strip().lower()
+        if d == "lighter":
+            gamma = 0.85
+        elif d == "stronger":
+            gamma = 1.18
+        else:
+            return
+        biased = bias_knots(self._strike_calibration.knots, gamma=gamma)
+        self._calibration_base_knots = list(biased)
+        self._strike_calibration.set_knots(biased)
+        self._strike_calibration.ready_hint = f"biased {d}"
+        self._persist_strike_calibration()
 
     def cancel_strike_calibration_sweep(self) -> None:
         self._calibration_sweep_active = False
@@ -2631,6 +2732,13 @@ class KeyboardController:
                 strike_cal_sweep_active=self._calibration_sweep_active,
                 strike_cal_sweep_samples=self.strike_calibration_sweep_samples(),
                 strike_cal_sweep_min_samples=MIN_SWEEP_SAMPLES,
+                strike_cal_knots=tuple(
+                    (float(k.signal), int(k.midi))
+                    for k in self._strike_calibration.knots
+                ),
+                strike_cal_cluster_active=self._calibration_cluster_active,
+                strike_cal_cluster_samples=len(self._calibration_cluster_samples),
+                strike_cal_cluster_count=len(self._calibration_clusters),
                 settings_midi_port=str(self._midi_port_name),
                 settings_midi_channel=int(self.midi.channel),
                 settings_dual_channel=bool(self.dual_channel),

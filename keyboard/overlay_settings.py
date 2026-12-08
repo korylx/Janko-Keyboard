@@ -47,7 +47,9 @@ class SettingsWindow:
         self._cal_hard_spin: Any = None
         self._cal_status: Any = None
         self._cal_finish_btn: Any = None
-        self._cal_hist_sig: list[tuple[float, ...] | None] = [None]
+        self._cal_cluster_finish_btn: Any = None
+        self._cal_cluster_clear_btn: Any = None
+        self._cal_hist_sig: list[Any] = [None]
         self._draw_cal_histogram: Any = None
         self._set_cal_armed: Any = None
         self._cal_editing: dict[str, bool] = {"active": False}
@@ -710,13 +712,13 @@ class SettingsWindow:
         sweep_row = tk.Frame(hall_fr, bg=_BG)
         sweep_row.pack(fill="x", pady=(4, 2))
         cal_bins_var = tk.StringVar(value="7")
-        tk.Label(sweep_row, text="Bins", bg=_BG, fg=_STATUS_FG).pack(
+        tk.Label(sweep_row, text="Knots", bg=_BG, fg=_STATUS_FG).pack(
             side="left", padx=(4, 2)
         )
         cal_bins_spin = tk.Spinbox(
             sweep_row,
             from_=5,
-            to=9,
+            to=15,
             textvariable=cal_bins_var,
             width=3,
             justify="center",
@@ -732,7 +734,7 @@ class SettingsWindow:
 
         def sweep_n_bins() -> int:
             try:
-                return max(5, min(9, int(cal_bins_var.get())))
+                return max(5, min(15, int(cal_bins_var.get())))
             except ValueError:
                 return 7
 
@@ -775,7 +777,89 @@ class SettingsWindow:
         cal_finish_btn.pack(side="left", padx=2)
         _no_takefocus(cal_finish_btn)
 
-        hist_w, hist_h = 400, 48
+        for label, direction in (("Lighter", "lighter"), ("Stronger", "stronger")):
+            btn = tk.Button(
+                sweep_row,
+                text=label,
+                command=lambda d=direction: (
+                    None
+                    if self.syncing["v"]
+                    else self._controller.bias_strike_calibration(d)
+                ),
+                bg=_KEY,
+                fg=_CAP,
+                activebackground=_KEY_EDGE,
+                activeforeground=_CAP,
+                relief="solid",
+                bd=1,
+            )
+            btn.pack(side="left", padx=(6 if direction == "lighter" else 2, 2))
+            _no_takefocus(btn)
+
+        cluster_row = tk.Frame(hall_fr, bg=_BG)
+        cluster_row.pack(fill="x", pady=(2, 2))
+        tk.Label(cluster_row, text="Repeats:", bg=_BG, fg=_STATUS_FG).pack(
+            side="left", padx=(4, 4)
+        )
+        cal_cluster_start_btn = tk.Button(
+            cluster_row,
+            text="Cluster start",
+            command=lambda: (
+                None
+                if self.syncing["v"]
+                else self._controller.start_strike_calibration_cluster()
+            ),
+            bg=_KEY,
+            fg=_CAP,
+            activebackground=_KEY_EDGE,
+            activeforeground=_CAP,
+            relief="solid",
+            bd=1,
+        )
+        cal_cluster_start_btn.pack(side="left", padx=2)
+        _no_takefocus(cal_cluster_start_btn)
+
+        cal_cluster_finish_btn = tk.Button(
+            cluster_row,
+            text="Finish cluster",
+            state="disabled",
+            command=lambda: (
+                None
+                if self.syncing["v"]
+                else self._controller.finish_strike_calibration_cluster()
+            ),
+            bg=_KEY,
+            fg=_CAP,
+            activebackground=_KEY_EDGE,
+            activeforeground=_CAP,
+            relief="solid",
+            bd=1,
+        )
+        self._cal_cluster_finish_btn = cal_cluster_finish_btn
+        cal_cluster_finish_btn.pack(side="left", padx=2)
+        _no_takefocus(cal_cluster_finish_btn)
+
+        cal_cluster_clear_btn = tk.Button(
+            cluster_row,
+            text="Clear clusters",
+            state="disabled",
+            command=lambda: (
+                None
+                if self.syncing["v"]
+                else self._controller.clear_strike_calibration_clusters()
+            ),
+            bg=_KEY,
+            fg=_CAP,
+            activebackground=_KEY_EDGE,
+            activeforeground=_CAP,
+            relief="solid",
+            bd=1,
+        )
+        self._cal_cluster_clear_btn = cal_cluster_clear_btn
+        cal_cluster_clear_btn.pack(side="left", padx=2)
+        _no_takefocus(cal_cluster_clear_btn)
+
+        hist_w, hist_h = 400, 56
         cal_hist = tk.Canvas(
             hall_fr,
             width=hist_w,
@@ -786,39 +870,58 @@ class SettingsWindow:
         )
         cal_hist.pack(fill="x", pady=(4, 0))
 
-        def draw_cal_histogram(samples: tuple[float, ...]) -> None:
+        def draw_cal_histogram(
+            samples: tuple[float, ...],
+            knots: tuple[tuple[float, int], ...] = (),
+        ) -> None:
             cal_hist.delete("all")
-            if not samples:
+            if not samples and len(knots) < 2:
                 cal_hist.create_text(
                     hist_w // 2,
                     hist_h // 2,
-                    text="(sweep histogram)",
+                    text="(sweep histogram + curve)",
                     fill=_STATUS_FG,
                 )
                 return
-            lo = min(samples)
-            hi = max(samples)
+            all_x = list(samples) + [k[0] for k in knots]
+            lo = min(all_x)
+            hi = max(all_x)
             span = hi - lo
             if span < 1e-6:
                 span = 1.0
-            nb = 12
-            counts = [0] * nb
-            for s in samples:
-                t = (float(s) - lo) / span
-                t = max(0.0, min(1.0, t))
-                idx = min(nb - 1, int(t * nb))
-                counts[idx] += 1
-            max_c = max(counts) or 1
-            bar_w = hist_w / nb
-            for i, c in enumerate(counts):
-                if c <= 0:
-                    continue
-                h = max(2, int((c / max_c) * (hist_h - 8)))
-                x0 = i * bar_w + 1
-                x1 = (i + 1) * bar_w - 1
-                y1 = hist_h - 4
-                y0 = y1 - h
-                cal_hist.create_rectangle(x0, y0, x1, y1, fill=_CAP, outline="")
+            if samples:
+                nb = 14
+                counts = [0] * nb
+                for s in samples:
+                    t = (float(s) - lo) / span
+                    t = max(0.0, min(1.0, t))
+                    idx = min(nb - 1, int(t * nb))
+                    counts[idx] += 1
+                max_c = max(counts) or 1
+                bar_w = hist_w / nb
+                for i, c in enumerate(counts):
+                    if c <= 0:
+                        continue
+                    h = max(2, int((c / max_c) * (hist_h - 10)))
+                    x0 = i * bar_w + 1
+                    x1 = (i + 1) * bar_w - 1
+                    y1 = hist_h - 4
+                    y0 = y1 - h
+                    cal_hist.create_rectangle(x0, y0, x1, y1, fill=_KEY_EDGE, outline="")
+            if len(knots) >= 2:
+                pts: list[float] = []
+                for sig_x, midi_y in knots:
+                    tx = max(0.0, min(1.0, (float(sig_x) - lo) / span))
+                    ty = max(0.0, min(1.0, float(midi_y) / 127.0))
+                    px = 4.0 + tx * (hist_w - 8.0)
+                    py = (hist_h - 4.0) - ty * (hist_h - 8.0)
+                    pts.extend((px, py))
+                cal_hist.create_line(*pts, fill=_CAP, width=2)
+                for idx in range(0, len(pts), 2):
+                    px, py = pts[idx], pts[idx + 1]
+                    cal_hist.create_oval(
+                        px - 2.5, py - 2.5, px + 2.5, py + 2.5, fill=_CAP, outline=""
+                    )
 
         self._draw_cal_histogram = draw_cal_histogram
 
@@ -1031,12 +1134,33 @@ class SettingsWindow:
                     and str(self._cal_finish_btn.cget("state")) != finish_state
                 ):
                     self._cal_finish_btn.config(state=finish_state)
+                cl_finish_state = (
+                    "normal"
+                    if snap.strike_cal_cluster_active
+                    and int(snap.strike_cal_cluster_samples) >= 3
+                    else "disabled"
+                )
+                if (
+                    self._cal_cluster_finish_btn is not None
+                    and str(self._cal_cluster_finish_btn.cget("state"))
+                    != cl_finish_state
+                ):
+                    self._cal_cluster_finish_btn.config(state=cl_finish_state)
+                cl_clear_state = (
+                    "normal" if int(snap.strike_cal_cluster_count) > 0 else "disabled"
+                )
+                if (
+                    self._cal_cluster_clear_btn is not None
+                    and str(self._cal_cluster_clear_btn.cget("state")) != cl_clear_state
+                ):
+                    self._cal_cluster_clear_btn.config(state=cl_clear_state)
                 hist_sig = snap.strike_cal_sweep_samples
+                knot_sig = snap.strike_cal_knots
                 if (
                     self._draw_cal_histogram is not None
-                    and hist_sig != self._cal_hist_sig[0]
+                    and (hist_sig, knot_sig) != self._cal_hist_sig[0]
                 ):
-                    self._cal_hist_sig[0] = hist_sig
-                    self._draw_cal_histogram(hist_sig)
+                    self._cal_hist_sig[0] = (hist_sig, knot_sig)
+                    self._draw_cal_histogram(hist_sig, knot_sig)
         finally:
             self.syncing["v"] = False
