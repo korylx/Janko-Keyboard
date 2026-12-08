@@ -58,3 +58,63 @@ def test_wait_status_shows_cooldown() -> None:
     msg = w._wait_status(95.0)
     assert "cooldown" in msg
     assert "5.0" in msg
+
+
+def test_is_compatible_checks_reader_ready_and_handle() -> None:
+    reader = MagicMock()
+    reader.ready = True
+    reader.vendor_hid_handle.return_value = 123
+    w = ScaleLightWorker(reader, MagicMock(), {})
+    assert w.is_compatible()
+
+    reader.ready = False
+    assert not w.is_compatible()
+
+    reader.ready = True
+    reader.vendor_hid_handle.return_value = None
+    assert not w.is_compatible()
+
+    assert not ScaleLightWorker(None, MagicMock(), {}).is_compatible()
+
+
+def test_force_refresh_clears_last_blob_hash() -> None:
+    w = _worker()
+    w._last_blob_hash = b"abc"
+    w.request_refresh(force=True)
+    assert w._last_blob_hash is None
+    assert w._pending
+
+
+def test_gui_rgb_controls_do_not_trigger_keyboard_upload_until_button() -> None:
+    from unittest.mock import patch
+
+    proc = MagicMock()
+    with (
+        patch("hook.user32", MagicMock()),
+        patch("hook.LowLevelKeyboardProc", proc),
+        patch("hook.LowLevelMouseProc", proc),
+    ):
+        from hook import KeyboardController
+
+        ctl = KeyboardController(
+            MagicMock(),
+            root_note=46,
+            velocities={"default": 80},
+            layout="extended_janko",
+            hall_effect={"enabled": False},
+        )
+    assert not ctl.overlay_snapshot().keyboard_rgb_supported
+
+    worker = MagicMock()
+    worker.is_compatible.return_value = True
+    ctl.bind_scale_light_worker(worker)
+    assert ctl.overlay_snapshot().keyboard_rgb_supported
+
+    ctl.set_scale_light_enabled(True)
+    ctl.set_scale_mode("dorian")
+    ctl.set_scale_tonic_pc(2)
+    ctl.set_transpose(2)
+    worker.request_refresh.assert_not_called()
+
+    ctl.upload_keyboard_rgb()
+    worker.request_refresh.assert_called_once_with(force=True)

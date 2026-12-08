@@ -222,7 +222,7 @@
   "scale_light": {
     "enabled": true,
     "mode": "ionian",
-    "tonic": "C",
+    "tonic": "D",
     "debounce_ms": 400,
     "flash_cooldown_ms": 10000,
     "flash_page_gap_ms": 100,
@@ -244,7 +244,8 @@
         220,
         220
       ]
-    }
+    },
+    "lock_tonic_position": true
   },
   "debug": false
 }

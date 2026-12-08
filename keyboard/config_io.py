@@ -13,7 +13,12 @@ def save_config(path: Path, cfg: dict[str, Any]) -> None:
 
 
 def set_scale_light_config(
-    cfg: dict[str, Any], *, enabled: bool, mode: str, tonic_pc: int
+    cfg: dict[str, Any],
+    *,
+    enabled: bool,
+    mode: str,
+    tonic_pc: int,
+    lock_tonic_position: bool | None = None,
 ) -> None:
     """Store the current scale selection in the config object."""
     from scale_modes import TONIC_UI_CHOICES
@@ -24,3 +29,5 @@ def set_scale_light_config(
     sl["enabled"] = bool(enabled)
     sl["mode"] = str(mode)
     sl["tonic"] = TONIC_UI_CHOICES[int(tonic_pc) % 12]
+    if lock_tonic_position is not None:
+        sl["lock_tonic_position"] = bool(lock_tonic_position)

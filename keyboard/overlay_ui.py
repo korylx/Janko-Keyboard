@@ -34,6 +34,7 @@ _STATUS_FG = "#d0d0d0"
 _POLL_MS = 30
 _CONFIGURE_DEBOUNCE_MS = 20
 _COMBO_STYLE = "Overlay.TCombobox"
+_SCROLLBAR_STYLE = "Overlay.Vertical.TScrollbar"
 
 
 def _no_takefocus(widget: Any) -> None:
@@ -77,6 +78,32 @@ def _setup_overlay_combobox_style(root: Any) -> None:
         ("*TCombobox*Listbox.selectForeground", _CAP),
     ):
         root.option_add(pattern, value)
+
+
+def _setup_overlay_scrollbar_style(widget: Any) -> None:
+    import tkinter as tk
+    import tkinter.ttk as ttk
+
+    style = ttk.Style(widget)
+    try:
+        style.theme_use("clam")
+    except tk.TclError:
+        pass
+    style.configure(
+        _SCROLLBAR_STYLE,
+        troughcolor=_BG,
+        background=_KEY,
+        bordercolor=_KEY_EDGE,
+        darkcolor=_KEY,
+        lightcolor=_KEY_EDGE,
+        arrowcolor=_STATUS_FG,
+        gripcount=0,
+    )
+    style.map(
+        _SCROLLBAR_STYLE,
+        background=[("active", _KEY_EDGE), ("pressed", _KEY_EDGE)],
+        arrowcolor=[("active", _CAP), ("pressed", _CAP)],
+    )
 
 
 def _block_mousewheel(_event: object) -> str:
@@ -160,6 +187,7 @@ class AppWindow:
             root.attributes("-topmost", True)
         root.update_idletasks()
         _set_no_activate(root)
+        _set_dark_title_bar(root)
 
         import tkinter.ttk as ttk
 
@@ -202,6 +230,19 @@ class AppWindow:
         tonic_box.pack(side="left", padx=4)
         _attach_overlay_combobox(tonic_box, list_rows=len(tonic_choices))
         _no_takefocus(tonic_box)
+        lock_tonic_var = tk.IntVar(value=0)
+        lock_tonic_btn = tk.Checkbutton(
+            row1,
+            text="Position lock",
+            variable=lock_tonic_var,
+            bg=_BG,
+            fg=_STATUS_FG,
+            selectcolor=_KEY,
+            activebackground=_BG,
+            activeforeground=_STATUS_FG,
+        )
+        lock_tonic_btn.pack(side="left", padx=(4, 4))
+        _no_takefocus(lock_tonic_btn)
         light_var = tk.IntVar(value=0)
         rgb_btn = tk.Checkbutton(
             row1,
@@ -215,6 +256,23 @@ class AppWindow:
         )
         rgb_btn.pack(side="left", padx=(8, 4))
         _no_takefocus(rgb_btn)
+
+        def on_update_kb_rgb() -> None:
+            self._controller.upload_keyboard_rgb()
+
+        kb_rgb_btn = tk.Button(
+            row1,
+            text="Update KB RGB",
+            command=on_update_kb_rgb,
+            bg=_KEY,
+            fg=_CAP,
+            activebackground=_KEY_EDGE,
+            activeforeground=_CAP,
+            relief="solid",
+            bd=1,
+        )
+        _no_takefocus(kb_rgb_btn)
+        kb_rgb_visible = [False]
         tk.Label(row1, text="Transpose", bg=_BG, fg=_STATUS_FG).pack(
             side="left", padx=(12, 4)
         )
@@ -289,12 +347,18 @@ class AppWindow:
                 return
             self._controller.set_scale_light_enabled(bool(light_var.get()))
 
+        def on_lock_tonic() -> None:
+            if syncing["v"]:
+                return
+            self._controller.set_lock_tonic_position(bool(lock_tonic_var.get()))
+
         mode_box.bind("<<ComboboxSelected>>", on_mode)
         tonic_box.bind("<<ComboboxSelected>>", on_tonic)
         transpose_spin.bind("<FocusOut>", on_transpose)
         transpose_spin.bind("<Return>", on_transpose)
         transpose_spin.bind("<ButtonRelease-1>", lambda _e: root.after_idle(on_transpose))
         rgb_btn.configure(command=on_light)
+        lock_tonic_btn.configure(command=on_lock_tonic)
 
         status = tk.Label(
             root,
@@ -476,6 +540,16 @@ class AppWindow:
                     want_light = 1 if snap.scale_light_enabled else 0
                     if int(light_var.get()) != want_light:
                         light_var.set(want_light)
+                    want_lock = 1 if snap.lock_tonic_position else 0
+                    if int(lock_tonic_var.get()) != want_lock:
+                        lock_tonic_var.set(want_lock)
+                    want_kb_rgb = bool(snap.keyboard_rgb_supported)
+                    if kb_rgb_visible[0] != want_kb_rgb:
+                        kb_rgb_visible[0] = want_kb_rgb
+                        if want_kb_rgb:
+                            kb_rgb_btn.pack(side="left", padx=(4, 4), after=rgb_btn)
+                        else:
+                            kb_rgb_btn.pack_forget()
                     want_topmost = bool(snap.settings_overlay_always_on_top)
                     if last_topmost[0] != want_topmost:
                         last_topmost[0] = want_topmost
@@ -586,6 +660,29 @@ def _set_no_activate(widget: Any) -> None:
         set_long.restype = ctypes.c_ssize_t
         style = get_long(hwnd, GWL_EXSTYLE)
         set_long(hwnd, GWL_EXSTYLE, style | WS_EX_NOACTIVATE)
+    except Exception:
+        return
+
+
+def _set_dark_title_bar(widget: Any) -> None:
+    """Use dark window title bar on Windows 10/11."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+
+        hwnd = _toplevel_hwnd(widget)
+        dwmapi = ctypes.windll.dwmapi
+        value = ctypes.c_int(1)
+        for attr in (20, 19):
+            res = dwmapi.DwmSetWindowAttribute(
+                ctypes.c_void_p(hwnd),
+                ctypes.c_uint(attr),
+                ctypes.byref(value),
+                ctypes.sizeof(value),
+            )
+            if res == 0:
+                break
     except Exception:
         return
 

@@ -71,15 +71,22 @@ class ScaleLightWorker:
 
     def start(self) -> None:
         self._thread.start()
-        if self._cfg.get("enabled"):
-            self.request_refresh()
+
+    def is_compatible(self) -> bool:
+        return (
+            self._reader is not None
+            and bool(self._reader.ready)
+            and self._reader.vendor_hid_handle() is not None
+        )
 
     def stop(self) -> None:
         self._stop.set()
         self._wake.set()
         self._thread.join(timeout=12.0)
 
-    def request_refresh(self) -> None:
+    def request_refresh(self, *, force: bool = False) -> None:
+        if force:
+            self._last_blob_hash = None
         self._request_gen += 1
         self._last_request = time.monotonic()
         self._pending = True
@@ -131,8 +138,6 @@ class ScaleLightWorker:
         upload_gen = self._request_gen
         request_at = self._last_request
         params = self._controller.scale_light_params()
-        if not params.get("enabled"):
-            return True, False
         if self._reader is None or not self._reader.ready:
             self._controller.set_scale_light_message("scale light: no HE reader")
             return False, False

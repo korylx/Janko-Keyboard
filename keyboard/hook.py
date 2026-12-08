@@ -594,6 +594,7 @@ class KeyboardController:
         sl = dict(scale_light or {})
         self.scale_light_enabled = bool(sl.get("enabled", False))
         self._scale_mode = str(sl.get("mode", "ionian"))
+        self._lock_tonic_position = bool(sl.get("lock_tonic_position", False))
         tonic_raw = sl.get("tonic", 0)
         if isinstance(tonic_raw, str):
             from scale_modes import parse_tonic
@@ -885,6 +886,7 @@ class KeyboardController:
             enabled=self.scale_light_enabled,
             mode=self._scale_mode,
             tonic_pc=self._scale_tonic_pc,
+            lock_tonic_position=self._lock_tonic_position,
         )
         self._persist_config()
 
@@ -2475,10 +2477,17 @@ class KeyboardController:
     def bind_scale_light_worker(self, worker: Any) -> None:
         self._scale_light_worker = worker
 
-    def request_scale_light_refresh(self) -> None:
+    def keyboard_rgb_supported(self) -> bool:
+        worker = self._scale_light_worker
+        return bool(worker is not None and worker.is_compatible())
+
+    def request_scale_light_refresh(self, *, force: bool = False) -> None:
         worker = self._scale_light_worker
         if worker is not None:
-            worker.request_refresh()
+            worker.request_refresh(force=force)
+
+    def upload_keyboard_rgb(self) -> None:
+        self.request_scale_light_refresh(force=True)
 
     def set_scale_light_message(self, message: str) -> None:
         with self._lock:
@@ -2487,7 +2496,6 @@ class KeyboardController:
     def set_scale_light_enabled(self, enabled: bool) -> None:
         with self._lock:
             self.scale_light_enabled = bool(enabled)
-        self.request_scale_light_refresh()
         self._persist_scale_light()
 
     def set_scale_mode(self, mode: str) -> None:
@@ -2498,33 +2506,55 @@ class KeyboardController:
                 self._scale_mode = mode
                 changed = True
         if changed:
-            self.request_scale_light_refresh()
             self._persist_scale_light()
 
     def set_scale_tonic_pc(self, pc: int) -> None:
         changed = False
+        transpose_changed = False
         with self._lock:
             pc = int(pc) % 12
-            if self._scale_tonic_pc != pc:
+            if self._lock_tonic_position and self._scale_tonic_pc != pc:
+                old_pc = self._scale_tonic_pc
+                delta = (pc - old_pc + 6) % 12 - 6
+                old_tr = self._transpose
+                target_tr = self._clamp_transpose(old_tr + delta)
+                actual_delta = target_tr - old_tr
+                new_pc = (old_pc + actual_delta) % 12
+                if target_tr != old_tr:
+                    self._transpose = target_tr
+                    transpose_changed = True
+                if new_pc != old_pc:
+                    self._scale_tonic_pc = new_pc
+                    changed = True
+            elif self._scale_tonic_pc != pc:
                 self._scale_tonic_pc = pc
                 changed = True
-        if changed:
-            self.request_scale_light_refresh()
+        if transpose_changed:
+            self._emit_status()
         # Persist even when the selected tonic matches the runtime value. This
         # also repairs stale/missing config state after a reset or config reload.
+        self._persist_scale_light()
+
+    def set_lock_tonic_position(self, locked: bool) -> None:
+        changed = False
+        with self._lock:
+            locked = bool(locked)
+            if self._lock_tonic_position != locked:
+                self._lock_tonic_position = locked
+                changed = True
+        if changed:
+            self._emit_status()
         self._persist_scale_light()
 
     def set_high_row_octave_offset(self, semitones: int) -> None:
         with self._lock:
             self._high_row_octave_offset = int(semitones)
-        self.request_scale_light_refresh()
         self._emit_status()
         self._persist_overlay_layout()
 
     def set_lower_row_octave_offset(self, semitones: int) -> None:
         with self._lock:
             self._lower_row_octave_offset = int(semitones)
-        self.request_scale_light_refresh()
         self._emit_status()
         self._persist_overlay_layout()
 
@@ -2639,7 +2669,6 @@ class KeyboardController:
                 self._transpose = target
                 changed = True
         if changed:
-            self.request_scale_light_refresh()
             self._emit_status()
 
     def nudge_transpose(self, delta: int) -> None:
@@ -2648,7 +2677,6 @@ class KeyboardController:
             if target == self._transpose:
                 return
             self._transpose = target
-        self.request_scale_light_refresh()
         self._emit_status()
 
     def scale_light_params(self) -> dict[str, Any]:
@@ -2748,8 +2776,10 @@ class KeyboardController:
                     else cc_int(self._arrow_ud_value)
                 ),
                 scale_light_enabled=self.scale_light_enabled,
+                keyboard_rgb_supported=self.keyboard_rgb_supported(),
                 scale_mode=self._scale_mode,
                 scale_tonic_pc=self._scale_tonic_pc,
+                lock_tonic_position=self._lock_tonic_position,
                 scale_light_message=self._scale_light_message,
                 scale_fun_keys=bool(self._scale_fun_keys),
                 pgup_bend=self._nav_action.get(VK_PRIOR)

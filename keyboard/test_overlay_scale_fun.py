@@ -4,7 +4,15 @@ from __future__ import annotations
 
 import unittest
 
-from overlay_model import VK_ESCAPE, VK_F1, VK_F7, modifier_labels, make_snapshot, note_name
+from overlay_model import (
+    VK_ESCAPE,
+    VK_F1,
+    VK_F7,
+    VK_F8,
+    modifier_labels,
+    make_snapshot,
+    note_name,
+)
 
 
 class OverlayScaleFunTests(unittest.TestCase):
@@ -32,3 +40,16 @@ class OverlayScaleFunTests(unittest.TestCase):
         labels = modifier_labels(snap)
         self.assertEqual(labels[VK_ESCAPE], "Db1")
         self.assertEqual(labels[VK_F1], "Eb1")
+
+    def test_scale_fun_c_major_transpose_minus_2(self) -> None:
+        snap = make_snapshot(
+            scale_fun_keys=True,
+            root_note=46,
+            scale_tonic_pc=0,
+            scale_mode="ionian",
+            transpose=-2,
+        )
+        labels = modifier_labels(snap)
+        self.assertEqual(labels[VK_ESCAPE], "B0")
+        self.assertEqual(labels[VK_F1], "C1")
+        self.assertEqual(labels[VK_F8], "C2")

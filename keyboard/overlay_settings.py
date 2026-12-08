@@ -19,9 +19,12 @@ from overlay_ui import (
     _COMBO_STYLE,
     _KEY,
     _KEY_EDGE,
+    _SCROLLBAR_STYLE,
     _STATUS_FG,
     _attach_overlay_combobox,
     _no_takefocus,
+    _set_dark_title_bar,
+    _setup_overlay_scrollbar_style,
 )
 
 
@@ -106,10 +109,13 @@ class SettingsWindow:
         top = tk.Toplevel(parent)
         top.title("Linear QWERTY MIDI — Settings")
         top.configure(bg=_BG)
-        top.geometry("480x700")
-        top.minsize(400, 400)
+        top.geometry("500x820")
+        top.minsize(420, 420)
         top.transient(parent)
         self._top = top
+        top.update_idletasks()
+        _set_dark_title_bar(top)
+        _setup_overlay_scrollbar_style(top)
 
         def on_close() -> None:
             self.close()
@@ -117,8 +123,49 @@ class SettingsWindow:
         top.protocol("WM_DELETE_WINDOW", on_close)
 
         nav_labels = [name for _, name in NAV_KEY_ACTION_CHOICES]
-        body = tk.Frame(top, bg=_BG)
-        body.pack(fill="both", expand=True, padx=8, pady=8)
+        scroll_host = tk.Frame(top, bg=_BG)
+        scroll_host.pack(fill="both", expand=True)
+        scroll_canvas = tk.Canvas(
+            scroll_host, bg=_BG, highlightthickness=0, bd=0
+        )
+        scrollbar = ttk.Scrollbar(
+            scroll_host,
+            orient="vertical",
+            command=scroll_canvas.yview,
+            style=_SCROLLBAR_STYLE,
+        )
+        scroll_canvas.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side="right", fill="y")
+        scroll_canvas.pack(side="left", fill="both", expand=True)
+
+        body = tk.Frame(scroll_canvas, bg=_BG)
+        body_window = scroll_canvas.create_window(
+            (0, 0), window=body, anchor="nw"
+        )
+
+        def _sync_scrollregion(_event: object = None) -> None:
+            scroll_canvas.configure(scrollregion=scroll_canvas.bbox("all"))
+
+        def _sync_body_width(event: Any) -> None:
+            scroll_canvas.itemconfigure(body_window, width=max(1, event.width))
+
+        def _on_mousewheel(event: Any) -> None:
+            if getattr(event, "num", None) == 4:
+                scroll_canvas.yview_scroll(-1, "units")
+            elif getattr(event, "num", None) == 5:
+                scroll_canvas.yview_scroll(1, "units")
+            elif getattr(event, "delta", 0):
+                step = -1 if event.delta > 0 else 1
+                scroll_canvas.yview_scroll(step, "units")
+
+        body.bind("<Configure>", _sync_scrollregion)
+        scroll_canvas.bind("<Configure>", _sync_body_width)
+        top.bind("<MouseWheel>", _on_mousewheel)
+        top.bind("<Button-4>", _on_mousewheel)
+        top.bind("<Button-5>", _on_mousewheel)
+        body_pad = tk.Frame(body, bg=_BG)
+        body_pad.pack(fill="both", expand=True, padx=8, pady=8)
+        body = body_pad
 
         def reset_settings(panel: str | None = None) -> None:
             apply_settings_reset(self._controller, panel)

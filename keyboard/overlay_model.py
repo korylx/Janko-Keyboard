@@ -177,8 +177,10 @@ class OverlaySnapshot:
     bottom_rows_semitones: int = 0
     true_janko: bool = False
     scale_light_enabled: bool = False
+    keyboard_rgb_supported: bool = False
     scale_mode: str = "ionian"
     scale_tonic_pc: int = 0
+    lock_tonic_position: bool = False
     scale_light_message: str = ""
     scale_fun_keys: bool = False
     pgup_bend: bool = False

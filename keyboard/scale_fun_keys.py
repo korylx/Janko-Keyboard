@@ -70,11 +70,11 @@ def scale_fun_degree_index(fun_vk: int) -> int | None:
     return None
 
 
-def _tonic_anchor_index(
+def _tonic_anchor(
     number_midis: tuple[int | None, ...],
     q_midis: tuple[int | None, ...],
     tonic_pc: int,
-) -> int:
+) -> tuple[int, int] | None:
     tonic = int(tonic_pc) % 12
     for i in range(_ANCHOR_COLUMNS):
         for cm in (
@@ -82,18 +82,8 @@ def _tonic_anchor_index(
             q_midis[i] if i < len(q_midis) else None,
         ):
             if cm is not None and int(cm) % 12 == tonic:
-                return i
-    return 0
-
-
-def _bass_octave_base(anchor_midi: int) -> int | None:
-    pitch = int(anchor_midi)
-    if not 0 <= pitch <= 127:
-        return None
-    base = ((pitch - 12) // 12) * 12
-    if base < 0:
-        return None
-    return base
+                return i, int(cm)
+    return None
 
 
 def scale_fun_row_midis(
@@ -103,24 +93,28 @@ def scale_fun_row_midis(
     tonic_pc: int,
     mode: str,
 ) -> tuple[int | None, ...]:
-    """Degrees on one bass octave (from key ``1`` −12); Esc–F12 = slots 0–12."""
+    """Ascending scale degrees anchored one octave below the tonic in ``1|q`` … ``7|u``."""
     pcs = ordered_pitch_classes(tonic_pc, mode)
     if not pcs:
         return tuple(None for _ in range(SCALE_FUN_SLOT_COUNT))
     q_row = q_midis if q_midis is not None else tuple(None for _ in range(_ANCHOR_COLUMNS))
-    anchor = _tonic_anchor_index(number_midis, q_row, tonic_pc)
-    ref = number_midis[0] if number_midis else None
-    if ref is None:
-        return tuple(None for _ in range(SCALE_FUN_SLOT_COUNT))
-    bass_base = _bass_octave_base(ref)
-    if bass_base is None:
-        return tuple(None for _ in range(SCALE_FUN_SLOT_COUNT))
+    found = _tonic_anchor(number_midis, q_row, tonic_pc)
+    if found is not None:
+        anchor, anchor_midi = found
+        tonic_bass = anchor_midi - 12
+    else:
+        ref = number_midis[0] if number_midis and number_midis[0] is not None else q_row[0]
+        if ref is None:
+            return tuple(None for _ in range(SCALE_FUN_SLOT_COUNT))
+        anchor = 0
+        tonic_bass = ((int(ref) - 12) // 12) * 12 + (int(tonic_pc) % 12)
+    n_deg = len(pcs)
+    tonic_pc_norm = pcs[0]
     out: list[int | None] = []
     for i in range(SCALE_FUN_SLOT_COUNT):
-        deg = (i - anchor) % len(pcs)
-        note = bass_base + pcs[deg]
-        if note > 127:
-            note -= 12
+        oct_shift, deg = divmod(i - anchor, n_deg)
+        step = (pcs[deg] - tonic_pc_norm) % 12
+        note = tonic_bass + oct_shift * 12 + step
         if 0 <= note <= 127:
             out.append(note)
         else:
