@@ -8,7 +8,7 @@ Turns a US QWERTY keyboard into a MIDI controller. Layouts: **`extended_janko`**
 
 ### End users
 
-1. Install [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html) and create a port named **`loopMIDI Port`** (or change `port` in `config.json` after install to match yours).
+1. Install [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html) and create a port named **`loopMIDI Port`** (or select your port in **Settings… → MIDI → Port** and restart the app).
 2. On GitHub, open this repo’s **Releases** tab and download **`LinearQwertyMidi-setup.exe`** from the latest release. Run the installer, then launch **Linear QWERTY MIDI** from the Start Menu or desktop shortcut.
 3. In your DAW, set the MIDI input to that loopMIDI port.
 
@@ -16,13 +16,13 @@ Do not build or run the app from a git clone unless you are developing it — re
 
 ## Playing
 
-- **Ctrl + Shift + A** arms or disarms the controller (tap **A** while holding left Ctrl and Shift; works ON or OFF). Shipped **`"start_armed": true`** — the app starts **ON**; use the same chord to disarm. Plain **Caps Lock** is unchanged.
+- **Ctrl + Shift + A** arms or disarms the controller (tap **A** while holding left Ctrl and Shift; works ON or OFF). The app starts **ON** by default (toggle in **Settings… → Window → Start armed on launch**); use the same chord to disarm. Plain **Caps Lock** is unchanged.
 - When **OFF**, keys type normally except the **Ctrl+Shift+A** chord (that **A** keydown/keyup pair is swallowed).
 - When **ON**, mapped note keys (including `` ` `` on **extended_janko**), Tab, Caps, Shifts, Enter, Backspace, **\\**, Space, F-keys, **LAlt** / **RCtrl** (octave holds), **LCtrl**, **Fn**, Win keys, and arrow keys are swallowed so they do not type into the DAW. MIDI is sent from that same hook. **Fn** and **Win** are swallowed and do nothing.
-- **Space** = MIDI sustain (CC 64), or when `"space_pedal"` is enabled with HE, **continuous CC 64** from key travel (half pedaling) instead of on/off sustain.
-- **Razer/side mouse buttons (while ON):** default **mouse 5** and **mouse 4** are row sustain helpers. Swap `mouse_xbutton_low_rows` / `mouse_xbutton_high_rows` in `config.json` if they feel reversed. Clicks are swallowed while armed.
+- **Space** = MIDI sustain (CC 64), or when **Space half-pedal (hall)** is enabled in **Settings… → Expression**, **continuous CC 64** from key travel instead of on/off sustain.
+- **Razer/side mouse buttons (while ON):** **mouse 5** and **mouse 4** are row sustain helpers. Clicks are swallowed while armed.
 - **Left Alt** (hold) = top rows **−1 oct** (key down, not hall depth). **Left Ctrl** (hold) = top rows **−2 oct**. Holding both does not stack the same step twice. **F1** / **F2** (hold) add a parallel note one octave below / above on the top hand (see F-keys table). **Right Alt** = velocity deltas when HE is off. **Right Ctrl** (hold) = bottom rows **+1 oct**. **Left arrow** (hold) = bottom rows **+2 oct**. **Fn** and **Win** have no musical mapping.
-- **Function keys (while ON)** — see table below. With **`scale_fun_keys`: true** (default on **extended_janko**), see [Scale fun keys](#scale-fun-keys) instead.
+- **Function keys (while ON)** — on the default **extended_janko** layout, see [Scale fun keys](#scale-fun-keys); otherwise see the table below.
 
 | Key                           | Action                 | Affects                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | ----------------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -70,7 +70,28 @@ The app window draws a US ANSI compact keyboard. Each key shows its physical nam
 
 `enabled` is the initial visibility. If `overlay` is missing, or a field is missing, that field is off. `always_on_top` keeps the map above the DAW. The window does not take keyboard focus.
 
-**Scale / RGB (R85 HE):** use the map window **Scale**, **Tonic**, and **RGB** for in-scale highlights; see [docs/scale_rgb.md](docs/scale_rgb.md). Requires `hall_effect.enabled` and USB. **Settings…** (separate window): MIDI port/channels, window options, aftertouch/space pedal, row octaves, nav keys, actuation/`stroke_max_ms`, strike calibration. Most controls save to `config.json` (MIDI **port** needs restart).
+**Scale / RGB (R85 HE):** use the map window **Scale**, **Tonic**, and **RGB** for in-scale highlights; see [docs/scale_rgb.md](docs/scale_rgb.md).
+
+## Settings & Strike Calibration
+
+Click **Settings…** on the main map window to configure the controller without editing any files (changes save automatically):
+
+- **MIDI:** Pick the loopMIDI **Port** (applies after restart), set **Chord ch** / **Lead ch**, toggle **Dual ch** (split number+Q vs letter rows onto two channels), and toggle **Space on both**.
+- **Window:** Toggle **Map always on top** and **Start armed on launch**.
+- **Expression:** Toggle **Aftertouch** and set **AT deadzone**, or toggle **Space half-pedal (hall)** and **Invert space pedal**.
+- **Layout & Navigation keys:** Adjust **Top oct** / **Low oct** offsets, and assign **Delete**, **PgUp**, and **PgDn** actions (`off`, `expression`, `cc`, `bend up`, `bend down`) and CC numbers.
+
+### Calibrating Hall-effect strike velocity
+
+When a Hall-effect keyboard is active, **Settings… → Strike velocity** lets you tune **Actuation raw**, **Stroke max ms**, and build a custom velocity response curve:
+
+1. Set **Vel soft** and **hard** to your desired MIDI velocity range (e.g. `15` to `127`).
+2. **Quantile sweep (recommended):** Choose **Knots** (`5`–`15`, default `7`), click **Sweep start**, play **15+ notes** freely from your softest to hardest touch, then click **Finish sweep**. This fits a monotone quantile curve (`p2`–`p98`) to your playing distribution while ignoring single extreme outliers.
+3. **Lighter / Stronger:** Click **Lighter** to raise mid-range velocities (easier to play loud) or **Stronger** to lower them (requires harder strikes).
+4. **Repeat clusters (optional):** If a dynamic level feels inconsistent, click **Cluster start**, strike **3+ notes** at that same intended dynamic, and click **Finish cluster**. Repeat for as many levels as needed—the curve automatically flattens where strike-to-strike spread is noisy and expands where control is reliable. Use **Clear clusters** to revert to the base sweep.
+5. **Manual curve editor:** On the histogram/curve graph, **drag** any knot handle to adjust its velocity (and signal position for interior knots), **double-click** empty space to add a knot, or **right-click** an interior knot to delete it.
+6. **Quick 2-point fallback:** Click **Cap soft** (play one soft note) and **Cap hard** (play one hard note) for a simple linear map.
+7. Ensure **Calibrate** is checked to use your curve (unchecking falls back to the default speed curve).
 
 ## Keymaps
 
@@ -114,103 +135,6 @@ Z:       z x c v b n m , . /         C#4 D#4 F4  G4  A4  B4  C#5 D#5 F5  G5  A5 
 With **`true_janko`: true** on janko, **`asdfg`** matches **`12345`** pitches and **`qwert`** matches **`zxcvb`** (Q/Z still +1 semitone vs number/A).
 
 **Layout keys not in map (janko only):** Tab, Caps, Shifts, Enter, Backspace, `` ` ``, `\`. **extended_janko** maps those as notes.
-
-## Config (`config.json`)
-
-| Field                            | Meaning                                                                                                                                                                               |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `port`                           | loopMIDI port name (exact match, or a unique substring)                                                                                                                               |
-| `layout`                         | `"extended_janko"` (shipped) or `"janko"`                                                                                                                                             |
-| `true_janko`                     | **`false`** (shipped): spread / classic octave bottom. **`true`**: compact extended or repeating janko (see [Keymaps](#keymaps))                                                      |
-| `arm_chord_vk`                   | Single letter/digit or VK int for **Ctrl+Shift+** arm/disarm (default **`"a"`**)                                                                                                      |
-| `start_armed`                    | If **true** (shipped default), controller starts armed; **Ctrl+Shift+A** disarms                                                                                                      |
-| `root_note`                      | MIDI for **`` ` ``** on extended layouts ( **`1`** = root + 2 ). Shipped **46** → **`` ` `` = A#1**, **`1` = C2** on the map (DAW-style octave names).                                |
-| `bottom_rows_semitones`          | Added to every bottom-hand pitch (A–Z row and Caps/LShift/Return/RShift on extended layouts). Shipped **2** (whole tone up)                                                           |
-| `channel`                        | MIDI channel 0–15 (0 = channel 1). Chordal rows (number+Q) always use this.                                                                                                           |
-| `dual_channel`                   | Optional: split number+Q vs letter rows onto two MIDI channels on one port (see **Settings…**). Default shipped: **true**.                                                          |
-| `channel_high_rows`              | Second channel (0–15) when `dual_channel` is on.                                                                                                                                    |
-| `space_sustain_both`             | When `dual_channel` is on: if `true` (default), Space sends sustain on both channels.                                                                                              |
-| `mouse_cc_y`                     | CC for vertical mouse (11 = Expression); **`null`** in shipped config (disabled)                                                                                                      |
-| `mouse_pitch_bend`               | If `true`, horizontal mouse is pitch bend (shipped **false**)                                                                                                                         |
-| `mouse_sensitivity`              | CC units per vertical mouse count (default **0.4**)                                                                                                                                   |
-| `mouse_pitch_sensitivity`        | Pitch-bend units per horizontal mouse count (default **24**; center 8192)                                                                                                             |
-| `mouse_wheel_pitch`              | If `true`, wheel is spring pitch bend (not CC). Default **`false`**.                                                                                                                  |
-| `mouse_wheel_pitch_sensitivity`  | Pitch units per wheel notch (default **512**; range 0–16383, center 8192).                                                                                                            |
-| `mouse_wheel_pitch_snap_ms`      | Idle ms before pitch snaps to center unless the wheel button is held (default **120**).                                                                                               |
-| `mouse_wheel_cc`                 | CC for scroll wheel when `mouse_wheel_pitch` is `false` (default **1**); `null` to disable                                                                                            |
-| `mouse_wheel_sensitivity`        | CC units per wheel notch when pitch mode is off (default **8**; one notch ≈ 120 raw)                                                                                                  |
-| `mouse_xbutton_low_rows`         | Side button for number+Q sustain (`4` or `5`). Shipped **5**                                                                                                                          |
-| `mouse_xbutton_high_rows`        | Side button for A+Z sustain (`4` or `5`). Shipped **4**                                                                                                                               |
-| `velocity.mode`                  | `"humanize"` (default) or `"fixed"` (used when `hall_effect.enabled` is false)                                                                                                        |
-| `velocity.left_alt`              | Mean delta while **Left Alt** is held. Default **-12**                                                                                                                                |
-| `velocity.right_alt`             | Mean delta while **Right Alt** is held (right wins if both). Default **12**                                                                                                           |
-| `velocity.presets`               | Six base levels for **F7–F12** taps (sticky). Shipped: `[40, 55, 70, 85, 100, 115]`                                                                                                   |
-| `velocity.humanize.mean`         | Starting base level when the app starts. Default **80**                                                                                                                               |
-| `velocity.humanize.sd`           | Gaussian spread (σ) around base when Alt is up; also accepts `spread`. Default **10**                                                                                                 |
-| `velocity.humanize.correlation`  | 0 = independent samples; ~0.65 = smoother phrase-to-phrase variation. Default **0.65**                                                                                                |
-| `velocity.fixed.default`         | **fixed** mode: starting base level. Default **80**                                                                                                                                   |
-| `hall_effect.enabled`            | **`false`** (default): humanize/fixed only. **`true`**: note velocity and optional aftertouch/CC from key travel (Attack Shark R85 HE / RY5088)                                       |
-| `hall_effect.board_id`           | USB identity reply (R85 HE = **3123**)                                                                                                                                                |
-| `hall_effect.vid` / `pid`        | USB IDs (R85 HE = **0x3151** / **0x5029**)                                                                                                                                            |
-| `hall_effect.actuation_raw`      | Raw threshold for **note-on**                                                                                                                                                         |
-| `hall_effect.raw_note_on`        | If `true` (default), **note-on/off follow analog** in the poll loop (hook key-up does not cut held notes).                                                                            |
-| `hall_effect.release_raw`        | Hysteresis: re-arm when `raw ≤ release_raw` (default **8**)                                                                                                                           |
-| `hall_effect.release_confirm_ms` | **Note-off** after raw stays `≤ release_raw` this long (default **20** ms)                                                                                                            |
-| `hall_effect.log`                | Print poll stats + `he …` travel lines                                                                                                                                                |
-
-Additional hall tuning keys (`strike_window_ms`, `input_mode`, `poll_interval_ms`, etc.) are read from config if present; defaults live in code. **Diagnose (Windows):** `py -3 attackshark_analog.py --bench-key 0x31 --seconds 10`. Unit tests (no hardware): `py -3 test_hall_single_key.py`.
-| `hall_effect.velocity.min` / `max` | Strike MIDI velocity floor/ceiling |
-| `hall_effect.velocity.min` / `max` / `speed_raw_per_ms_full` | Map mean stroke speed → MIDI (depth at note-on is not used) |
-| `hall_effect.velocity.deadzone` / `curve` | Strike speed mapping curve |
-| `hall_effect.strike.stroke_max_ms` | Motion-anchored cap (default **200** ms); mean speed from motion onset to note-on |
-| `hall_effect.strike.calibration` | Optional strike remap (**replaces** the default speed curve when enabled). Configure in **Settings…** → Strike velocity: **Cap soft/hard**, **Sweep start/Finish** (15+ strikes), histogram → `knots`. `midi_soft` / `midi_hard` = output range. **Off by default** in code; shipped `config.json` may include factory knots. |
-| `aftertouch.enabled` | Polyphonic aftertouch from travel while keys are held (needs `hall_effect.enabled`) |
-| `aftertouch.min_change` | Minimum pressure change before sending aftertouch (default **2**) |
-| `aftertouch.deadzone` | Normalized deadzone on 0..1 span after raw floor (default **0.2**, same idea as `del_cc`) |
-| `aftertouch.deadzone_raw` | ADC units above `raw_min` before pressure rises; `null` = **`rest_raw + 6`** |
-| `aftertouch.raw_min` | ADC floor (default `hall_effect.rest_raw`) |
-
-With HE aftertouch enabled, the hook sends **both** poly key pressure (`0xAn`, per note) and **channel pressure** (`0xDn`, one value per MIDI channel). Channel pressure follows the **last note-on** that is still held on that channel (mono “last key wins” while that key stays down). Synths that mishandle poly AT can use channel pressure; both are sent so you can test what your instrument prefers.
-| `del_cc.enabled` | While armed, **Delete** sends CC from key pressure (needs HE reader); swallowed when active |
-| `del_cc.cc` | Control number (default **11** expression) |
-| `del_cc.channel` | MIDI channel or `null` for lead row channel |
-| `del_cc.deadzone` | Extra normalized deadzone on 0..1 span after raw floor (default **0** for CC) |
-| `del_cc.deadzone_raw` | ADC units above `raw_min` before CC rises; `null` = **`rest_raw + 6`** (~18 on R85). Lower if CC stays 0 too long; raise if rest bleeds into CC |
-| `del_cc.debug` | Log each CC change: raw, floor, t, value (also when global `debug` or `hall_effect.log`) |
-| `del_cc.raw_min` | ADC floor for CC mapping (default `hall_effect.rest_raw`) |
-
-Per-press peak + board travel scale set CC full range; **CC 0** on key up and when `raw ≤ release_raw` while held.
-
-| `scale_fun_keys` | **true** on **extended_janko** (default): Esc–F6 scale degrees; F7–F12 remap (see [Scale fun keys](#scale-fun-keys)) |
-| `nav_keys.page_up` / `page_down` | **Overlay / map defaults**: `off`, `expression` (Del only), `cc`, `pitch_up`, `pitch_down`. CC numbers for PgUp/PgDn come from the overlay spinboxes (defaults **12** / **13**), not separate `pgup_cc` config |
-| `pgup_pitch.*` | Hall travel profile for **Page Up** when action is **Bend up** (overlay overrides `fixed_bend` at runtime) |
-| `f11_cc` / `f12_cc` | **F11** / **F12** hall CC when `scale_fun_keys` (replaces `f11_pitch` / `f12_pitch`) |
-| `pgdn_pitch.enabled` | **Page Down** → continuous pitch bend from hall travel (needs HE reader) |
-| `pgdn_pitch.semitones` | Legacy config key (ignored); full press sends max bend up from center |
-| `pgdn_pitch.direction` | Optional `"up"` / `"down"` (PgDn default up) |
-| `pgdn_pitch.channel` | MIDI channel or `null` for lead row channel |
-| `pgdn_pitch.deadzone` / `deadzone_raw` / `debug` | Same meaning as `del_cc` |
-| `space_pedal.enabled` | **Space** → continuous **CC 64** (half pedaling) from hall travel instead of binary sustain |
-| `space_pedal.cc` | Control number (default **64** sustain) |
-| `space_pedal.invert` | If **true**, CC is **127 − value** (rest → 127, full press → 0). Binary sustain (when hall space is off) is also inverted: up = on, down = off. Default **false** |
-| `space_pedal.sustain_off_cc` | Software **`_sustained`** treated as **off** when mapped CC ≤ this (default **0**). Does **not** control F1 −12; outgoing MIDI CC unchanged. |
-| `space_pedal.sustain_on_cc` | Software sustain **on** when mapped CC ≥ this (default **8**). Hysteresis above `sustain_off_cc`. |
-| `space_pedal.chord_change_window_ms` | Lookback for **\|ΔCC\|** at top-hand note-on (default **50**). HE `space_pedal` only. |
-| `space_pedal.chord_change_cc_delta` | Min **\|ΔCC\|** in that window to treat as chord change (default **14**). Tune with `space_pedal.debug` if needed. |
-| `lctrl_cc.enabled` | **Left Ctrl** → continuous CC from hall travel (default CC **13**) on **janko** only (**LCtrl** is −2 oct on extended). Shipped **false** |
-| `lctrl_cc.*` | Same fields as `del_cc` |
-| `arrow_cc.lr_cc` / `arrow_cc.ud_cc` | Control numbers for **Win+2** arrow CC mode (left/right axis vs up/down axis). Shipped **14** / **15** |
-| `arrow_cc.channel` | MIDI channel or `null` for lead row channel |
-| `arrow_cc.rate` | Max CC change per second at **full** hall depth in CC mode (default **80**); shallow presses scale down via `depth_exponent` / `depth_ratio` |
-| `arrow_cc.deadzone` | Normalized deadzone on raw→depth span (same field as `del_cc`; default **0**) |
-| `arrow_cc.depth_exponent` / `arrow_cc.depth_ratio` | Applied after hall depth (same raw span as `del_cc`); power curve and rate floor **`rate/depth_ratio`** → **`rate`** |
-| `arrow_cc.initial_lr` / `arrow_cc.initial_ud` | Starting integrator levels (default **64**) |
-| `arrow_cc.deadzone` / `deadzone_raw` / `raw_min` / `debug` | Same meaning as `del_cc` (needs hall reader for depth rate) |
-| `f11_pitch.*` / `f12_pitch.*` | Hall travel pitch bend on **F11** / **F12** when `scale_fun_keys` is **false** |
-
-**Bottom row octave (hold):** **Right Ctrl** **+1 oct**, **Left arrow** **+2 oct** (key-down holds, not hall depth). **Left Alt** is top-row **−1 oct**. **Left Ctrl** is top-row **−2 oct**. **F1** / **F2** add octave-below / octave-above doubles on the top hand while held. Note-on still uses `hall_effect.actuation_raw`.
-
-**Base level** is set by **F7–F8** when hall effect is on (**F9**/**F10** transpose, F11/F12 bend), otherwise **F7–F12** (or starts at `humanize.mean` / `fixed.default`). Humanize randomizes around it (or fixed plays it exactly) when Alt is not held. Restart the app to reset base to `mean` / `default`.
 
 ### Hall-effect keyboard (optional)
 
@@ -269,3 +193,19 @@ With `"debug": true` in `config.json`, a real chord prints three `key down` line
 ## Quit
 
 Close the app window (GUI), or **Ctrl+C** in **`--console`** dev mode. Disarm is not required — quit panics notes and releases hooks.
+
+---
+
+## Advanced: `config.json` (options not in Settings)
+
+Most users should use **Settings…** instead of editing `config.json`. Only the options below have no UI control yet:
+
+| Section / Key | Purpose |
+| --- | --- |
+| `layout` / `true_janko` / `root_note` / `bottom_rows_semitones` | Switch between `extended_janko` and `janko`, toggle compact `true_janko`, or shift base pitch / bottom-hand semitone offset. |
+| `scale_fun_keys` / `arm_chord_vk` | Toggle Esc–F12 scale-degree mode (`true` by default on `extended_janko`), or change the **Ctrl+Shift+** arm/disarm key (default `"a"`). |
+| `velocity.*` | Non-HE velocity mode (`"humanize"` / `"fixed"`), `left_alt` / `right_alt` deltas, `presets` (F7–F12), and humanize `mean` / `sd` / `correlation`. |
+| `hall_effect.enabled` / `board_id` / `vid` / `pid` / `release_raw` / `release_confirm_ms` / `raw_note_on` / `log` | Enable/identify an Attack Shark R85 HE (or compatible RY5088) board, tune note-off hysteresis, or log raw travel. |
+| `mouse_cc_y` / `mouse_pitch_bend` / `mouse_wheel_*` / `mouse_xbutton_*` | Enable mouse-motion CC/pitch bend, configure scroll-wheel pitch/CC, or swap side-button row sustain (`4` vs `5`). |
+| `del_cc.*` / `pgup_pitch.*` / `pgdn_pitch.*` / `lctrl_cc.*` / `arrow_cc.*` / `f11_cc` / `f12_cc` | Fine deadzones, MIDI channels, and arrow-CC ramp rates (`arrow_cc.rate`, `depth_exponent`, `depth_ratio`). |
+| `debug` | Set `true` to log every key down/up event (useful for diagnosing keyboard matrix ghosting; leave `false` while playing). |

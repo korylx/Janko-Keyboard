@@ -199,6 +199,7 @@ class OverlaySnapshot:
     strike_cal_cluster_active: bool = False
     strike_cal_cluster_samples: int = 0
     strike_cal_cluster_count: int = 0
+    strike_cal_clusters: tuple[tuple[float, float], ...] = ()
     settings_midi_port: str = ""
     settings_midi_channel: int = 0
     settings_dual_channel: bool = True

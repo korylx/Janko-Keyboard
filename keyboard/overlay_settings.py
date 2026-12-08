@@ -104,7 +104,7 @@ class SettingsWindow:
         top = tk.Toplevel(parent)
         top.title("Linear QWERTY MIDI — Settings")
         top.configure(bg=_BG)
-        top.geometry("480x640")
+        top.geometry("480x700")
         top.minsize(400, 400)
         top.transient(parent)
         self._top = top
@@ -859,7 +859,7 @@ class SettingsWindow:
         cal_cluster_clear_btn.pack(side="left", padx=2)
         _no_takefocus(cal_cluster_clear_btn)
 
-        hist_w, hist_h = 400, 56
+        hist_w, hist_h = 400, 120
         cal_hist = tk.Canvas(
             hall_fr,
             width=hist_w,
@@ -867,30 +867,76 @@ class SettingsWindow:
             bg=_KEY,
             highlightthickness=1,
             highlightbackground=_KEY_EDGE,
+            cursor="crosshair",
         )
         cal_hist.pack(fill="x", pady=(4, 0))
+
+        cal_graph_state: dict[str, Any] = {
+            "samples": (),
+            "knots": [],
+            "clusters": (),
+            "lo": 0.0,
+            "span": 1.0,
+            "drag_idx": None,
+        }
+
+        def _sig_to_px(sig_x: float, lo: float, span: float) -> float:
+            tx = max(0.0, min(1.0, (float(sig_x) - lo) / span))
+            return 8.0 + tx * (hist_w - 16.0)
+
+        def _px_to_sig(px: float, lo: float, span: float) -> float:
+            tx = max(0.0, min(1.0, (float(px) - 8.0) / max(1.0, hist_w - 16.0)))
+            return lo + tx * span
+
+        def _midi_to_py(midi_y: int) -> float:
+            ty = max(0.0, min(1.0, float(midi_y) / 127.0))
+            return (hist_h - 8.0) - ty * (hist_h - 16.0)
+
+        def _py_to_midi(py: float) -> int:
+            ty = max(0.0, min(1.0, ((hist_h - 8.0) - float(py)) / max(1.0, hist_h - 16.0)))
+            return max(1, min(127, int(round(ty * 127.0))))
 
         def draw_cal_histogram(
             samples: tuple[float, ...],
             knots: tuple[tuple[float, int], ...] = (),
+            clusters: tuple[tuple[float, float], ...] = (),
         ) -> None:
             cal_hist.delete("all")
+            cal_graph_state["samples"] = samples
+            cal_graph_state["knots"] = [list(k) for k in knots]
+            cal_graph_state["clusters"] = clusters
             if not samples and len(knots) < 2:
                 cal_hist.create_text(
                     hist_w // 2,
                     hist_h // 2,
-                    text="(sweep histogram + curve)",
+                    text="(sweep histogram + draggable curve)",
                     fill=_STATUS_FG,
                 )
                 return
             all_x = list(samples) + [k[0] for k in knots]
+            for med, spr in clusters:
+                all_x.extend((max(0.0, med - spr), med + spr))
             lo = min(all_x)
             hi = max(all_x)
             span = hi - lo
             if span < 1e-6:
                 span = 1.0
+            cal_graph_state["lo"] = lo
+            cal_graph_state["span"] = span
+
+            for med, spr in clusters:
+                x0 = _sig_to_px(max(0.0, med - spr), lo, span)
+                x1 = _sig_to_px(med + spr, lo, span)
+                cal_hist.create_rectangle(
+                    x0, 4, max(x0 + 2, x1), hist_h - 4, fill="#243240", outline=""
+                )
+                xm = _sig_to_px(med, lo, span)
+                cal_hist.create_line(
+                    xm, 4, xm, hist_h - 4, fill="#4b6b88", dash=(2, 2)
+                )
+
             if samples:
-                nb = 14
+                nb = 16
                 counts = [0] * nb
                 for s in samples:
                     t = (float(s) - lo) / span
@@ -898,30 +944,120 @@ class SettingsWindow:
                     idx = min(nb - 1, int(t * nb))
                     counts[idx] += 1
                 max_c = max(counts) or 1
-                bar_w = hist_w / nb
+                bar_w = (hist_w - 16.0) / nb
                 for i, c in enumerate(counts):
                     if c <= 0:
                         continue
-                    h = max(2, int((c / max_c) * (hist_h - 10)))
-                    x0 = i * bar_w + 1
-                    x1 = (i + 1) * bar_w - 1
-                    y1 = hist_h - 4
+                    h = max(2, int((c / max_c) * (hist_h - 18)))
+                    x0 = 8.0 + i * bar_w + 1
+                    x1 = 8.0 + (i + 1) * bar_w - 1
+                    y1 = hist_h - 8.0
                     y0 = y1 - h
                     cal_hist.create_rectangle(x0, y0, x1, y1, fill=_KEY_EDGE, outline="")
+
             if len(knots) >= 2:
                 pts: list[float] = []
                 for sig_x, midi_y in knots:
-                    tx = max(0.0, min(1.0, (float(sig_x) - lo) / span))
-                    ty = max(0.0, min(1.0, float(midi_y) / 127.0))
-                    px = 4.0 + tx * (hist_w - 8.0)
-                    py = (hist_h - 4.0) - ty * (hist_h - 8.0)
-                    pts.extend((px, py))
+                    pts.extend((_sig_to_px(sig_x, lo, span), _midi_to_py(midi_y)))
                 cal_hist.create_line(*pts, fill=_CAP, width=2)
                 for idx in range(0, len(pts), 2):
                     px, py = pts[idx], pts[idx + 1]
+                    r = 4.5 if cal_graph_state["drag_idx"] == idx // 2 else 3.5
                     cal_hist.create_oval(
-                        px - 2.5, py - 2.5, px + 2.5, py + 2.5, fill=_CAP, outline=""
+                        px - r, py - r, px + r, py + r, fill=_CAP, outline=_BG
                     )
+
+        def _hit_knot(event: Any) -> int | None:
+            knots = cal_graph_state["knots"]
+            if len(knots) < 2:
+                return None
+            lo = cal_graph_state["lo"]
+            span = cal_graph_state["span"]
+            best_i: int | None = None
+            best_d2 = 12.0 * 12.0
+            for i, (sx, my) in enumerate(knots):
+                kx = _sig_to_px(sx, lo, span)
+                ky = _midi_to_py(my)
+                d2 = (event.x - kx) ** 2 + (event.y - ky) ** 2
+                if d2 <= best_d2:
+                    best_d2 = d2
+                    best_i = i
+            return best_i
+
+        def on_hist_press(event: Any) -> None:
+            if self.syncing["v"]:
+                return
+            cal_graph_state["drag_idx"] = _hit_knot(event)
+
+        def on_hist_drag(event: Any) -> None:
+            idx = cal_graph_state["drag_idx"]
+            knots = cal_graph_state["knots"]
+            if idx is None or not (0 <= idx < len(knots)):
+                return
+            lo = cal_graph_state["lo"]
+            span = cal_graph_state["span"]
+            new_m = _py_to_midi(event.y)
+            lo_m = knots[idx - 1][1] if idx > 0 else 1
+            hi_m = knots[idx + 1][1] if idx + 1 < len(knots) else 127
+            new_m = max(lo_m, min(hi_m, new_m))
+            new_s = float(knots[idx][0])
+            if 0 < idx < len(knots) - 1:
+                cand_s = _px_to_sig(event.x, lo, span)
+                new_s = max(
+                    float(knots[idx - 1][0]) + 1e-2,
+                    min(float(knots[idx + 1][0]) - 1e-2, cand_s),
+                )
+            knots[idx] = [new_s, new_m]
+            draw_cal_histogram(
+                cal_graph_state["samples"],
+                tuple((float(s), int(m)) for s, m in knots),
+                cal_graph_state["clusters"],
+            )
+
+        def on_hist_release(_event: Any) -> None:
+            idx = cal_graph_state["drag_idx"]
+            cal_graph_state["drag_idx"] = None
+            if idx is None or self.syncing["v"]:
+                return
+            knots = cal_graph_state["knots"]
+            if len(knots) >= 2:
+                self._controller.set_strike_calibration_knots(
+                    [(float(s), int(m)) for s, m in knots]
+                )
+
+        def on_hist_double_click(event: Any) -> None:
+            if self.syncing["v"]:
+                return
+            knots = cal_graph_state["knots"]
+            if len(knots) < 2 or _hit_knot(event) is not None:
+                return
+            lo = cal_graph_state["lo"]
+            span = cal_graph_state["span"]
+            new_s = _px_to_sig(event.x, lo, span)
+            new_m = _py_to_midi(event.y)
+            merged = sorted(
+                [(float(s), int(m)) for s, m in knots] + [(new_s, new_m)],
+                key=lambda p: p[0],
+            )
+            self._controller.set_strike_calibration_knots(merged)
+
+        def on_hist_right_click(event: Any) -> None:
+            if self.syncing["v"]:
+                return
+            knots = cal_graph_state["knots"]
+            idx = _hit_knot(event)
+            if idx is None or len(knots) <= 2 or idx in (0, len(knots) - 1):
+                return
+            trimmed = [
+                (float(s), int(m)) for i, (s, m) in enumerate(knots) if i != idx
+            ]
+            self._controller.set_strike_calibration_knots(trimmed)
+
+        cal_hist.bind("<Button-1>", on_hist_press)
+        cal_hist.bind("<B1-Motion>", on_hist_drag)
+        cal_hist.bind("<ButtonRelease-1>", on_hist_release)
+        cal_hist.bind("<Double-Button-1>", on_hist_double_click)
+        cal_hist.bind("<Button-3>", on_hist_right_click)
 
         self._draw_cal_histogram = draw_cal_histogram
 
@@ -1156,11 +1292,12 @@ class SettingsWindow:
                     self._cal_cluster_clear_btn.config(state=cl_clear_state)
                 hist_sig = snap.strike_cal_sweep_samples
                 knot_sig = snap.strike_cal_knots
+                cluster_sig = snap.strike_cal_clusters
                 if (
                     self._draw_cal_histogram is not None
-                    and (hist_sig, knot_sig) != self._cal_hist_sig[0]
+                    and (hist_sig, knot_sig, cluster_sig) != self._cal_hist_sig[0]
                 ):
-                    self._cal_hist_sig[0] = (hist_sig, knot_sig)
-                    self._draw_cal_histogram(hist_sig, knot_sig)
+                    self._cal_hist_sig[0] = (hist_sig, knot_sig, cluster_sig)
+                    self._draw_cal_histogram(hist_sig, knot_sig, cluster_sig)
         finally:
             self.syncing["v"] = False

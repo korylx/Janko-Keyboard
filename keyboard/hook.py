@@ -1108,6 +1108,30 @@ class KeyboardController:
         self._strike_calibration.ready_hint = f"biased {d}"
         self._persist_strike_calibration()
 
+    def set_strike_calibration_knots(
+        self, knots: Sequence[tuple[float, int]]
+    ) -> None:
+        from velocity_sample import clamp_velocity
+
+        pts = sorted(
+            (float(s), clamp_velocity(m)) for s, m in knots
+        )
+        if len(pts) < 2:
+            return
+        monotone: list[StrikeCalibKnot] = []
+        for s, m in pts:
+            if monotone:
+                if s <= monotone[-1].signal + 1e-3:
+                    s = monotone[-1].signal + 1e-3
+                if m < monotone[-1].midi:
+                    m = monotone[-1].midi
+            monotone.append(StrikeCalibKnot(signal=s, midi=m))
+        self._calibration_base_knots = list(monotone)
+        self._strike_calibration.set_knots(monotone)
+        self._strike_calibration.enabled = True
+        self._strike_calibration.ready_hint = f"manual curve: {len(monotone)} knots"
+        self._persist_strike_calibration()
+
     def cancel_strike_calibration_sweep(self) -> None:
         self._calibration_sweep_active = False
         self._calibration_sweep_samples.clear()
@@ -2739,6 +2763,10 @@ class KeyboardController:
                 strike_cal_cluster_active=self._calibration_cluster_active,
                 strike_cal_cluster_samples=len(self._calibration_cluster_samples),
                 strike_cal_cluster_count=len(self._calibration_clusters),
+                strike_cal_clusters=tuple(
+                    (float(c.median), float(c.spread))
+                    for c in self._calibration_clusters
+                ),
                 settings_midi_port=str(self._midi_port_name),
                 settings_midi_channel=int(self.midi.channel),
                 settings_dual_channel=bool(self.dual_channel),
