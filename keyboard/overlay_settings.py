@@ -12,6 +12,7 @@ from nav_key_actions import (
     parse_row_octave_ui,
 )
 from overlay_model import VK_DELETE, VK_NEXT, VK_PRIOR, OverlaySnapshot
+from settings_reset import apply_settings_reset
 from overlay_ui import (
     _BG,
     _CAP,
@@ -66,6 +67,7 @@ class SettingsWindow:
         self._space_inv_var: Any = None
         self._topmost_var: Any = None
         self._start_armed_var: Any = None
+        self._sharps_as_flats_var: Any = None
 
     def is_open(self) -> bool:
         if self._top is None:
@@ -118,6 +120,23 @@ class SettingsWindow:
         body = tk.Frame(top, bg=_BG)
         body.pack(fill="both", expand=True, padx=8, pady=8)
 
+        def reset_settings(panel: str | None = None) -> None:
+            apply_settings_reset(self._controller, panel)
+            snap = self._controller.overlay_snapshot()
+            self.sync_from_snapshot(snap, armed=snap.armed)
+
+        tk.Button(
+            body, text="Reset all settings",
+            command=lambda: reset_settings(),
+            bg=_KEY, fg=_CAP, activebackground=_KEY_EDGE,
+        ).pack(anchor="e", pady=(0, 6))
+
+        def add_reset_button(frame: Any, panel: str) -> None:
+            tk.Button(
+                frame, text="Reset", command=lambda: reset_settings(panel),
+                bg=_KEY, fg=_CAP, activebackground=_KEY_EDGE,
+            ).pack(anchor="e", padx=2, pady=(2, 0))
+
         def midi_port_choices() -> list[str]:
             try:
                 from midi_out import list_outputs
@@ -128,6 +147,7 @@ class SettingsWindow:
 
         midi_fr = tk.LabelFrame(body, text="MIDI", bg=_BG, fg=_STATUS_FG, padx=6, pady=6)
         midi_fr.pack(fill="x", pady=(0, 8))
+        add_reset_button(midi_fr, "MIDI")
         port_row = tk.Frame(midi_fr, bg=_BG)
         port_row.pack(fill="x", pady=(0, 4))
         tk.Label(port_row, text="Port", bg=_BG, fg=_STATUS_FG).pack(side="left", padx=(4, 4))
@@ -256,6 +276,7 @@ class SettingsWindow:
 
         win_fr = tk.LabelFrame(body, text="Window", bg=_BG, fg=_STATUS_FG, padx=6, pady=6)
         win_fr.pack(fill="x", pady=(0, 8))
+        add_reset_button(win_fr, "Window")
         win_row = tk.Frame(win_fr, bg=_BG)
         win_row.pack(fill="x")
         topmost_var = tk.IntVar(value=0)
@@ -293,10 +314,29 @@ class SettingsWindow:
             selectcolor=_KEY,
         ).pack(side="left", padx=(12, 4))
 
+        flats_var = tk.IntVar(value=0)
+        self._sharps_as_flats_var = flats_var
+
+        def on_sharps_as_flats() -> None:
+            if self.syncing["v"]:
+                return
+            self._controller.set_sharps_as_flats(bool(flats_var.get()))
+
+        tk.Checkbutton(
+            win_row,
+            text="Display sharps as flats",
+            variable=flats_var,
+            command=on_sharps_as_flats,
+            bg=_BG,
+            fg=_STATUS_FG,
+            selectcolor=_KEY,
+        ).pack(side="left", padx=(12, 4))
+
         expr_fr = tk.LabelFrame(
             body, text="Expression", bg=_BG, fg=_STATUS_FG, padx=6, pady=6
         )
         expr_fr.pack(fill="x", pady=(0, 8))
+        add_reset_button(expr_fr, "Expression")
         expr_row = tk.Frame(expr_fr, bg=_BG)
         expr_row.pack(fill="x")
         at_enabled_var = tk.IntVar(value=1)
@@ -388,6 +428,7 @@ class SettingsWindow:
             body, text="Layout", bg=_BG, fg=_STATUS_FG, padx=6, pady=6
         )
         layout_fr.pack(fill="x", pady=(0, 8))
+        add_reset_button(layout_fr, "Layout")
         layout_row = tk.Frame(layout_fr, bg=_BG)
         layout_row.pack(fill="x")
         tk.Label(layout_row, text="Top oct", bg=_BG, fg=_STATUS_FG).pack(
@@ -427,6 +468,7 @@ class SettingsWindow:
             body, text="Navigation keys", bg=_BG, fg=_STATUS_FG, padx=6, pady=6
         )
         nav_fr.pack(fill="x", pady=(0, 8))
+        add_reset_button(nav_fr, "Navigation keys")
         nav_row = tk.Frame(nav_fr, bg=_BG)
         nav_row.pack(fill="x")
 
@@ -558,6 +600,7 @@ class SettingsWindow:
             body, text="Strike velocity", bg=_BG, fg=_STATUS_FG, padx=6, pady=6
         )
         self._hall_frame = hall_fr
+        add_reset_button(hall_fr, "Strike velocity")
 
         tune_row = tk.Frame(hall_fr, bg=_BG)
         tune_row.pack(fill="x", pady=(0, 6))
@@ -1204,6 +1247,10 @@ class SettingsWindow:
                 want_sa = 1 if snap.settings_start_armed else 0
                 if int(self._start_armed_var.get()) != want_sa:
                     self._start_armed_var.set(want_sa)
+            if self._sharps_as_flats_var is not None:
+                want_flats = 1 if snap.settings_sharps_as_flats else 0
+                if int(self._sharps_as_flats_var.get()) != want_flats:
+                    self._sharps_as_flats_var.set(want_flats)
             if self._at_enabled_var is not None:
                 want_at = 1 if snap.settings_aftertouch_enabled else 0
                 if int(self._at_enabled_var.get()) != want_at:

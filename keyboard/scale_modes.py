@@ -34,6 +34,7 @@ _MODES: dict[str, tuple[int, ...]] = {
 }
 
 _TONIC_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+_TONIC_FLATS = ("C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B")
 
 # Overlay dropdown order (value, label).
 MODE_UI_CHOICES: tuple[tuple[str, str], ...] = (
@@ -52,6 +53,10 @@ MODE_UI_CHOICES: tuple[tuple[str, str], ...] = (
 )
 
 TONIC_UI_CHOICES: tuple[str, ...] = _TONIC_NAMES
+
+
+def tonic_ui_choices(sharps_as_flats: bool = False) -> tuple[str, ...]:
+    return _TONIC_FLATS if sharps_as_flats else _TONIC_NAMES
 
 
 def parse_tonic(name: str) -> int:

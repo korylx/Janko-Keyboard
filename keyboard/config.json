@@ -5,7 +5,7 @@
   "layout": "extended_janko",
   "true_janko": false,
   "arm_chord_vk": "a",
-  "start_armed": false,
+  "start_armed": true,
   "channel": 0,
   "dual_channel": true,
   "channel_high_rows": 1,
@@ -66,38 +66,38 @@
     "strike": {
       "stroke_max_ms": 200,
       "calibration": {
-        "enabled": true,
+        "enabled": false,
         "midi_soft": 15,
         "midi_hard": 127,
-        "signal_soft": 5.815,
-        "signal_hard": 118.307,
+        "signal_soft": 3.568,
+        "signal_hard": 167.843,
         "knots": [
           {
-            "signal": 5.815,
+            "signal": 3.568,
             "midi": 15
           },
           {
-            "signal": 14.408,
+            "signal": 21.977,
             "midi": 38
           },
           {
-            "signal": 20.015,
+            "signal": 28.893,
             "midi": 56
           },
           {
-            "signal": 24.031,
-            "midi": 72
+            "signal": 36.952,
+            "midi": 74
           },
           {
-            "signal": 31.854,
-            "midi": 88
+            "signal": 54.24,
+            "midi": 91
           },
           {
-            "signal": 42.264,
-            "midi": 108
+            "signal": 83.467,
+            "midi": 105
           },
           {
-            "signal": 118.307,
+            "signal": 167.843,
             "midi": 127
           }
         ]
@@ -122,7 +122,9 @@
   "nav_keys": {
     "delete": "expression",
     "page_up": "pitch_up",
-    "page_down": "pitch_down"
+    "page_down": "pitch_down",
+    "page_up_cc": 12,
+    "page_down_cc": 13
   },
   "pgup_pitch": {
     "enabled": true,
@@ -212,7 +214,10 @@
   },
   "overlay": {
     "enabled": true,
-    "always_on_top": true
+    "always_on_top": false,
+    "sharps_as_flats": false,
+    "high_row_octave_offset": 0,
+    "lower_row_octave_offset": 0
   },
   "scale_light": {
     "enabled": true,

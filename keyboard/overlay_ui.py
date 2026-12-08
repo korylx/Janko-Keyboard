@@ -21,7 +21,7 @@ from overlay_model import (
     scale_overlay_fills,
     status_text,
 )
-from scale_modes import MODE_UI_CHOICES, TONIC_UI_CHOICES
+from scale_modes import MODE_UI_CHOICES, parse_tonic, tonic_ui_choices
 
 _BG = "#1c1c1c"
 _KEY = "#343434"
@@ -190,16 +190,17 @@ class AppWindow:
         tk.Label(row1, text="Tonic", bg=_BG, fg=_STATUS_FG).pack(
             side="left", padx=(12, 4)
         )
-        tonic_var = tk.StringVar(value=TONIC_UI_CHOICES[0])
+        tonic_choices = tonic_ui_choices()
+        tonic_var = tk.StringVar(value=tonic_choices[0])
         tonic_box = ttk.Combobox(
             row1,
             textvariable=tonic_var,
-            values=list(TONIC_UI_CHOICES),
+            values=list(tonic_choices),
             state="readonly",
             width=4,
         )
         tonic_box.pack(side="left", padx=4)
-        _attach_overlay_combobox(tonic_box, list_rows=len(TONIC_UI_CHOICES))
+        _attach_overlay_combobox(tonic_box, list_rows=len(tonic_choices))
         _no_takefocus(tonic_box)
         light_var = tk.IntVar(value=0)
         rgb_btn = tk.Checkbutton(
@@ -270,8 +271,10 @@ class AppWindow:
             if syncing["v"]:
                 return
             name = tonic_var.get()
-            if name in TONIC_UI_CHOICES:
-                self._controller.set_scale_tonic_pc(TONIC_UI_CHOICES.index(name))
+            try:
+                self._controller.set_scale_tonic_pc(parse_tonic(name))
+            except ValueError:
+                pass
 
         def on_transpose(_event: object = None) -> None:
             if syncing["v"]:
@@ -462,7 +465,9 @@ class AppWindow:
                     want_mode = mode_label_by_id.get(snap.scale_mode, mode_labels[0])
                     if mode_var.get() != want_mode:
                         mode_var.set(want_mode)
-                    want_tonic = TONIC_UI_CHOICES[snap.scale_tonic_pc % 12]
+                    tonic_choices = tonic_ui_choices(snap.settings_sharps_as_flats)
+                    tonic_box.configure(values=list(tonic_choices))
+                    want_tonic = tonic_choices[snap.scale_tonic_pc % 12]
                     if tonic_var.get() != want_tonic:
                         tonic_var.set(want_tonic)
                     want_tr = str(int(snap.transpose))
@@ -488,6 +493,7 @@ class AppWindow:
                     snap.scale_light_enabled,
                     snap.scale_mode,
                     snap.scale_tonic_pc,
+                    snap.settings_sharps_as_flats,
                     snap.scale_light_message,
                     snap.high_row_octave_offset,
                     snap.lower_row_octave_offset,

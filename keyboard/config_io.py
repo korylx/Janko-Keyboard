@@ -10,3 +10,17 @@ from typing import Any
 def save_config(path: Path, cfg: dict[str, Any]) -> None:
     text = json.dumps(cfg, indent=2, ensure_ascii=False) + "\n"
     path.write_text(text, encoding="utf-8")
+
+
+def set_scale_light_config(
+    cfg: dict[str, Any], *, enabled: bool, mode: str, tonic_pc: int
+) -> None:
+    """Store the current scale selection in the config object."""
+    from scale_modes import TONIC_UI_CHOICES
+
+    sl = cfg.setdefault("scale_light", {})
+    if not isinstance(sl, dict):
+        sl = cfg["scale_light"] = {}
+    sl["enabled"] = bool(enabled)
+    sl["mode"] = str(mode)
+    sl["tonic"] = TONIC_UI_CHOICES[int(tonic_pc) % 12]

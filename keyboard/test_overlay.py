@@ -42,6 +42,15 @@ class NoteLabelTests(unittest.TestCase):
         self.assertEqual(labels[VK_1], ("1", "C2"))
         self.assertEqual(note_name(66), "F#3")
 
+    def test_flat_spelling_applies_to_note_and_scale_fun_labels(self) -> None:
+        self.assertEqual(note_name(66, sharps_as_flats=True), "Gb3")
+        sharp = key_labels(make_snapshot(layout="extended_janko", root_note=46))
+        flat = key_labels(make_snapshot(
+            layout="extended_janko", root_note=46, settings_sharps_as_flats=True
+        ))
+        self.assertEqual(sharp[VK_OEM_3][1], "A#1")
+        self.assertEqual(flat[VK_OEM_3][1], "Bb1")
+
     def test_janko_root_48_does_not_label_tab_or_caps(self) -> None:
         labels = key_labels(make_snapshot(layout="janko", root_note=48))
         self.assertEqual(labels[VK_1][1], "C2")

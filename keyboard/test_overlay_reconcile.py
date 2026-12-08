@@ -13,7 +13,10 @@ H3: Display should use hook-owned state (``binding.down``, ``_held_notes``),
 
 from __future__ import annotations
 
+import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from hook import VK_DELETE, VK_ESCAPE, VK_SPACE, _OVERLAY_HALL_VKS
@@ -59,6 +62,16 @@ class OverlaySnapshotHighlightTests(unittest.TestCase):
         snap = ctl.overlay_snapshot()
         self.assertTrue(space.down)
         self.assertIn(VK_SPACE, snap.down_vks)
+
+    def test_flats_preference_persists_and_is_copied_to_snapshot(self) -> None:
+        ctl = self._minimal_controller()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.json"
+            cfg = {"overlay": {"always_on_top": False}}
+            ctl.bind_config_storage(cfg, path)
+            ctl.set_sharps_as_flats(True)
+            self.assertTrue(ctl.overlay_snapshot().settings_sharps_as_flats)
+            self.assertTrue(json.loads(path.read_text(encoding="utf-8"))["overlay"]["sharps_as_flats"])
 
     def test_h3_esc_degree_shown_via_held_notes(self) -> None:
         ctl = self._minimal_controller()

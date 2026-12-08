@@ -20,3 +20,15 @@ class OverlayScaleFunTests(unittest.TestCase):
         self.assertEqual(labels[VK_ESCAPE], note_name(36))
         self.assertEqual(labels[VK_F1], note_name(38))
         self.assertIn(labels[VK_F7], labels.values())
+
+    def test_scale_fun_labels_follow_flat_spelling_preference(self) -> None:
+        snap = make_snapshot(
+            scale_fun_keys=True,
+            root_note=46,
+            scale_tonic_pc=1,
+            scale_mode="ionian",
+            settings_sharps_as_flats=True,
+        )
+        labels = modifier_labels(snap)
+        self.assertEqual(labels[VK_ESCAPE], "Db1")
+        self.assertEqual(labels[VK_F1], "Eb1")

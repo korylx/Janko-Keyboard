@@ -105,6 +105,7 @@ VK_RMENU = 0xA5
 VK_FN = 1033
 
 _NOTE_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+_NOTE_FLATS = ("C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B")
 
 TRANSPOSE_UI_MIN = -24
 TRANSPOSE_UI_MAX = 24
@@ -213,6 +214,7 @@ class OverlaySnapshot:
     settings_space_pedal_invert: bool = False
     settings_overlay_always_on_top: bool = False
     settings_start_armed: bool = True
+    settings_sharps_as_flats: bool = False
 
 
 def make_snapshot(**overrides: object) -> OverlaySnapshot:
@@ -270,11 +272,12 @@ def make_snapshot(**overrides: object) -> OverlaySnapshot:
     return OverlaySnapshot(**base)  # type: ignore[arg-type]
 
 
-def note_name(midi: int) -> str:
-    """Sharps; octave matches common DAW note names (MIDI 60 = C3, like Ableton)."""
+def note_name(midi: int, sharps_as_flats: bool = False) -> str:
+    """Format pitch spelling; MIDI 60 is C3, matching common DAW note names."""
     pitch = int(midi)
     octave = pitch // 12 - 2
-    return f"{_NOTE_NAMES[pitch % 12]}{octave}"
+    names = _NOTE_FLATS if sharps_as_flats else _NOTE_NAMES
+    return f"{names[pitch % 12]}{octave}"
 
 
 def octave_zone_semitones(
@@ -413,7 +416,7 @@ def modifier_labels(snapshot: OverlaySnapshot) -> dict[int, str]:
         for i, vk in enumerate(SCALE_FUN_VKS):
             if i >= len(row) or row[i] is None:
                 continue
-            labels[vk] = note_name(int(row[i]))
+            labels[vk] = note_name(int(row[i]), snapshot.settings_sharps_as_flats)
     else:
         labels.update(
             {
@@ -503,7 +506,7 @@ def key_labels(snapshot: OverlaySnapshot) -> dict[int, tuple[str, str]]:
         if not action:
             midi = _live_midi(snapshot, key.vk)
             if midi is not None:
-                action = note_name(midi)
+                action = note_name(midi, snapshot.settings_sharps_as_flats)
         labels[key.vk] = (key.cap, action)
     return labels
 
@@ -532,7 +535,8 @@ def status_text(snapshot: OverlaySnapshot) -> str:
         line += "   (disarmed — re-arm for F-row / notes)"
     if snapshot.scale_light_enabled:
         mode = snapshot.scale_mode.replace("_", " ")
-        tonic = _NOTE_NAMES[snapshot.scale_tonic_pc % 12]
+        names = _NOTE_FLATS if snapshot.settings_sharps_as_flats else _NOTE_NAMES
+        tonic = names[snapshot.scale_tonic_pc % 12]
         line += f"   scale {tonic} {mode}"
     if snapshot.scale_light_message:
         line += f"   {snapshot.scale_light_message}"

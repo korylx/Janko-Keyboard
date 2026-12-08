@@ -403,6 +403,7 @@ class KeyboardController:
         self._config_path: Any = None
         self._midi_port_name = ""
         self._overlay_always_on_top = False
+        self._sharps_as_flats = False
         self._start_armed_pref = bool(start_armed)
         self._hall_analog = hall_analog
         self._hall_actuation_raw = max(1, int(he.get("actuation_raw", 120)))
@@ -857,6 +858,7 @@ class KeyboardController:
         ov = cfg.get("overlay")
         if isinstance(ov, dict):
             self._overlay_always_on_top = bool(ov.get("always_on_top", False))
+            self._sharps_as_flats = bool(ov.get("sharps_as_flats", False))
             if "high_row_octave_offset" in ov:
                 self._high_row_octave_offset = int(ov["high_row_octave_offset"])
             if "lower_row_octave_offset" in ov:
@@ -876,13 +878,14 @@ class KeyboardController:
     def _persist_scale_light(self) -> None:
         if self._config_ref is None:
             return
-        from scale_modes import TONIC_UI_CHOICES
+        from config_io import set_scale_light_config
 
-        sl = self._config_ref.setdefault("scale_light", {})
-        sl["enabled"] = bool(self.scale_light_enabled)
-        sl["mode"] = str(self._scale_mode)
-        pc = int(self._scale_tonic_pc) % 12
-        sl["tonic"] = TONIC_UI_CHOICES[pc]
+        set_scale_light_config(
+            self._config_ref,
+            enabled=self.scale_light_enabled,
+            mode=self._scale_mode,
+            tonic_pc=self._scale_tonic_pc,
+        )
         self._persist_config()
 
     def _persist_overlay_layout(self) -> None:
@@ -1273,6 +1276,13 @@ class KeyboardController:
         if self._config_ref is not None:
             ov = self._config_ref.setdefault("overlay", {})
             ov["always_on_top"] = bool(enabled)
+            self._persist_config()
+
+    def set_sharps_as_flats(self, enabled: bool) -> None:
+        self._sharps_as_flats = bool(enabled)
+        if self._config_ref is not None:
+            ov = self._config_ref.setdefault("overlay", {})
+            ov["sharps_as_flats"] = self._sharps_as_flats
             self._persist_config()
 
     def set_start_armed_pref(self, enabled: bool) -> None:
@@ -2500,7 +2510,9 @@ class KeyboardController:
                 changed = True
         if changed:
             self.request_scale_light_refresh()
-            self._persist_scale_light()
+        # Persist even when the selected tonic matches the runtime value. This
+        # also repairs stale/missing config state after a reset or config reload.
+        self._persist_scale_light()
 
     def set_high_row_octave_offset(self, semitones: int) -> None:
         with self._lock:
@@ -2780,6 +2792,7 @@ class KeyboardController:
                 settings_space_pedal_invert=bool(self._space_invert),
                 settings_overlay_always_on_top=bool(self._overlay_always_on_top),
                 settings_start_armed=bool(self._start_armed_pref),
+                settings_sharps_as_flats=bool(self._sharps_as_flats),
             )
 
     def _overlay_cc_number(self, vk: int) -> int | None:
