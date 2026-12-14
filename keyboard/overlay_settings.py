@@ -1,18 +1,20 @@
-"""Secondary settings Toplevel: layout, nav keys, hall velocity calibration."""
+"""Secondary settings Toplevel: MIDI, window, expression, layout, calibration, and key remaps."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from nav_key_actions import (
-    NAV_KEY_ACTION_CHOICES,
-    ROW_OCTAVE_SEMITONE_CHOICES,
-    nav_action_id_from_label,
-    nav_action_label,
-    parse_row_octave_ui,
-)
-from overlay_model import VK_DELETE, VK_NEXT, VK_PRIOR, OverlaySnapshot
+from overlay_model import OverlaySnapshot
+from overlay_remap import KeyRemapPanel
 from settings_reset import apply_settings_reset
+
+ROW_OCTAVE_SEMITONE_CHOICES: tuple[str, ...] = tuple(
+    f"{n:+d}" for n in range(-36, 49, 12)
+)
+
+
+def parse_row_octave_ui(label: str) -> int:
+    return int(label.strip())
 from overlay_ui import (
     _BG,
     _CAP,
@@ -38,12 +40,10 @@ class SettingsWindow:
         self._hall_off_label: Any = None
         self._top_oct_var: Any = None
         self._low_oct_var: Any = None
-        self._del_nav_var: Any = None
-        self._pgup_nav_var: Any = None
-        self._pgdn_nav_var: Any = None
-        self._nav_cc_vars: dict[int, Any] = {}
-        self._nav_cc_entries: dict[int, Any] = {}
-        self._refresh_nav_cc_fields: Any = None
+        self._notebook: Any = None
+        self._settings_tab: Any = None
+        self._remap_tab: Any = None
+        self._remap_panel = KeyRemapPanel(controller)
         self._cal_soft_var: Any = None
         self._cal_hard_var: Any = None
         self._cal_use_var: Any = None
@@ -63,9 +63,19 @@ class SettingsWindow:
         self._dual_ch_var: Any = None
         self._space_both_var: Any = None
         self._actuation_var: Any = None
+        self._hall_scale_max: int = 800
         self._stroke_max_var: Any = None
         self._at_enabled_var: Any = None
         self._at_dz_var: Any = None
+        self._at_start_var: Any = None
+        self._at_end_var: Any = None
+        self._cont_dz_var: Any = None
+        self._at_dz_spin: Any = None
+        self._at_start_spin: Any = None
+        self._at_end_spin: Any = None
+        self._cont_dz_spin: Any = None
+        self._act_spin: Any = None
+        self._stroke_spin: Any = None
         self._space_en_var: Any = None
         self._space_inv_var: Any = None
         self._topmost_var: Any = None
@@ -80,12 +90,16 @@ class SettingsWindow:
         except Exception:
             return False
 
-    def open_or_raise(self, parent: Any) -> None:
-        if self.is_open():
+    def open_or_raise(self, parent: Any, tab: str = "settings") -> None:
+        if not self.is_open():
+            self._parent = parent
+            self._build(parent)
+        else:
             self._top.lift()
-            return
-        self._parent = parent
-        self._build(parent)
+        if self._notebook is not None:
+            target = self._remap_tab if tab == "remap" else self._settings_tab
+            if target is not None:
+                self._notebook.select(target)
         try:
             snap = self._controller.overlay_snapshot()
             self.sync_from_snapshot(snap, armed=snap.armed)
@@ -109,8 +123,8 @@ class SettingsWindow:
         top = tk.Toplevel(parent)
         top.title("Linear QWERTY MIDI — Settings")
         top.configure(bg=_BG)
-        top.geometry("500x820")
-        top.minsize(420, 420)
+        top.geometry("920x680")
+        top.minsize(720, 480)
         top.transient(parent)
         self._top = top
         top.update_idletasks()
@@ -122,8 +136,32 @@ class SettingsWindow:
 
         top.protocol("WM_DELETE_WINDOW", on_close)
 
-        nav_labels = [name for _, name in NAV_KEY_ACTION_CHOICES]
-        scroll_host = tk.Frame(top, bg=_BG)
+        nb_style = ttk.Style(top)
+        nb_style.configure("Overlay.TNotebook", background=_BG, borderwidth=0)
+        nb_style.configure(
+            "Overlay.TNotebook.Tab",
+            background=_KEY,
+            foreground=_CAP,
+            padding=(12, 5),
+        )
+        nb_style.map(
+            "Overlay.TNotebook.Tab",
+            background=[("selected", "#2e2e2e")],
+            foreground=[("selected", "#ffd166")],
+        )
+        notebook = ttk.Notebook(top, style="Overlay.TNotebook")
+        notebook.pack(fill="both", expand=True, padx=4, pady=4)
+        self._notebook = notebook
+
+        settings_tab = tk.Frame(notebook, bg=_BG)
+        remap_tab = tk.Frame(notebook, bg=_BG)
+        self._settings_tab = settings_tab
+        self._remap_tab = remap_tab
+        notebook.add(settings_tab, text="Settings")
+        notebook.add(remap_tab, text="Remap Keys")
+        self._remap_panel.build_into(remap_tab)
+
+        scroll_host = tk.Frame(settings_tab, bg=_BG)
         scroll_host.pack(fill="both", expand=True)
         scroll_canvas = tk.Canvas(
             scroll_host, bg=_BG, highlightthickness=0, bd=0
@@ -183,6 +221,16 @@ class SettingsWindow:
                 frame, text="Reset", command=lambda: reset_settings(panel),
                 bg=_KEY, fg=_CAP, activebackground=_KEY_EDGE,
             ).pack(anchor="e", padx=2, pady=(2, 0))
+
+        self._build_midi_section(body, add_reset_button)
+        self._build_window_section(body, add_reset_button)
+        self._build_expression_section(body, top, add_reset_button)
+        self._build_layout_section(body, add_reset_button)
+        self._build_calibration_section(body, top, add_reset_button)
+
+    def _build_midi_section(self, body: Any, add_reset_button: Any) -> None:
+        import tkinter as tk
+        import tkinter.ttk as ttk
 
         def midi_port_choices() -> list[str]:
             try:
@@ -321,6 +369,9 @@ class SettingsWindow:
         high_spin.bind("<FocusOut>", on_high_ch)
         high_spin.bind("<Return>", on_high_ch)
 
+    def _build_window_section(self, body: Any, add_reset_button: Any) -> None:
+        import tkinter as tk
+
         win_fr = tk.LabelFrame(body, text="Window", bg=_BG, fg=_STATUS_FG, padx=6, pady=6)
         win_fr.pack(fill="x", pady=(0, 8))
         add_reset_button(win_fr, "Window")
@@ -379,6 +430,9 @@ class SettingsWindow:
             selectcolor=_KEY,
         ).pack(side="left", padx=(12, 4))
 
+    def _build_expression_section(self, body: Any, top: Any, add_reset_button: Any) -> None:
+        import tkinter as tk
+
         expr_fr = tk.LabelFrame(
             body, text="Expression", bg=_BG, fg=_STATUS_FG, padx=6, pady=6
         )
@@ -411,7 +465,7 @@ class SettingsWindow:
         at_dz_spin = tk.Spinbox(
             expr_row,
             from_=0.0,
-            to=0.5,
+            to=0.9,
             increment=0.05,
             textvariable=at_dz_var,
             width=5,
@@ -422,7 +476,9 @@ class SettingsWindow:
             highlightthickness=0,
             bd=1,
             relief="solid",
+            command=lambda: at_dz_spin.after_idle(on_at_dz),
         )
+        self._at_dz_spin = at_dz_spin
         at_dz_spin.pack(side="left", padx=2)
         _no_takefocus(at_dz_spin)
         space_en_var = tk.IntVar(value=1)
@@ -450,10 +506,123 @@ class SettingsWindow:
 
         at_dz_spin.bind("<FocusOut>", on_at_dz)
         at_dz_spin.bind("<Return>", on_at_dz)
+        at_dz_spin.bind("<ButtonRelease-1>", lambda _e: top.after_idle(on_at_dz))
+        tk.Label(expr_row, text="Continuous DZ", bg=_BG, fg=_STATUS_FG).pack(
+            side="left", padx=(12, 2)
+        )
+        cont_dz_var = tk.StringVar(value="0.20")
+        self._cont_dz_var = cont_dz_var
+
+        def on_cont_dz(_event: object = None) -> None:
+            if self.syncing["v"]:
+                return
+            try:
+                self._controller.set_continuous_deadzone(float(cont_dz_var.get()))
+            except ValueError:
+                pass
+
+        cont_dz_spin = tk.Spinbox(
+            expr_row,
+            from_=0.0,
+            to=0.9,
+            increment=0.02,
+            textvariable=cont_dz_var,
+            width=5,
+            format="%.2f",
+            bg=_KEY,
+            fg=_CAP,
+            buttonbackground=_KEY_EDGE,
+            highlightthickness=0,
+            bd=1,
+            relief="solid",
+            command=on_cont_dz,
+        )
+        cont_dz_spin.pack(side="left", padx=2)
+        self._cont_dz_spin = cont_dz_spin
+        _no_takefocus(cont_dz_spin)
+        cont_dz_spin.bind("<FocusOut>", on_cont_dz)
+        cont_dz_spin.bind("<Return>", on_cont_dz)
+        cont_dz_spin.bind("<ButtonRelease-1>", lambda _e: top.after_idle(on_cont_dz))
         expr_row2 = tk.Frame(expr_fr, bg=_BG)
         expr_row2.pack(fill="x", pady=(4, 0))
-        tk.Checkbutton(
+        tk.Label(expr_row2, text="AT start %", bg=_BG, fg=_STATUS_FG).pack(
+            side="left", padx=(4, 2)
+        )
+        at_start_var = tk.StringVar(value="0")
+        self._at_start_var = at_start_var
+
+        def on_at_start(_event: object = None) -> None:
+            if self.syncing["v"]:
+                return
+            try:
+                self._controller.set_aftertouch_start_pct(int(at_start_var.get()))
+            except ValueError:
+                pass
+
+        at_start_spin = tk.Spinbox(
             expr_row2,
+            from_=0,
+            to=100,
+            increment=5,
+            textvariable=at_start_var,
+            width=4,
+            justify="center",
+            bg=_KEY,
+            fg=_CAP,
+            buttonbackground=_KEY_EDGE,
+            highlightthickness=0,
+            bd=1,
+            relief="solid",
+            command=lambda: at_start_spin.after_idle(on_at_start),
+        )
+        at_start_spin.pack(side="left", padx=2)
+        self._at_start_spin = at_start_spin
+        _no_takefocus(at_start_spin)
+        at_start_spin.bind("<FocusOut>", on_at_start)
+        at_start_spin.bind("<Return>", on_at_start)
+        at_start_spin.bind("<ButtonRelease-1>", lambda _e: top.after_idle(on_at_start))
+
+        tk.Label(expr_row2, text="AT end %", bg=_BG, fg=_STATUS_FG).pack(
+            side="left", padx=(12, 2)
+        )
+        at_end_var = tk.StringVar(value="100")
+        self._at_end_var = at_end_var
+
+        def on_at_end(_event: object = None) -> None:
+            if self.syncing["v"]:
+                return
+            try:
+                self._controller.set_aftertouch_end_pct(int(at_end_var.get()))
+            except ValueError:
+                pass
+
+        at_end_spin = tk.Spinbox(
+            expr_row2,
+            from_=0,
+            to=100,
+            increment=5,
+            textvariable=at_end_var,
+            width=4,
+            justify="center",
+            bg=_KEY,
+            fg=_CAP,
+            buttonbackground=_KEY_EDGE,
+            highlightthickness=0,
+            bd=1,
+            relief="solid",
+            command=lambda: at_end_spin.after_idle(on_at_end),
+        )
+        at_end_spin.pack(side="left", padx=2)
+        self._at_end_spin = at_end_spin
+        _no_takefocus(at_end_spin)
+        at_end_spin.bind("<FocusOut>", on_at_end)
+        at_end_spin.bind("<Return>", on_at_end)
+        at_end_spin.bind("<ButtonRelease-1>", lambda _e: top.after_idle(on_at_end))
+
+        expr_row3 = tk.Frame(expr_fr, bg=_BG)
+        expr_row3.pack(fill="x", pady=(4, 0))
+        tk.Checkbutton(
+            expr_row3,
             text="Space half-pedal (hall)",
             variable=space_en_var,
             command=on_space_en,
@@ -462,7 +631,7 @@ class SettingsWindow:
             selectcolor=_KEY,
         ).pack(side="left", padx=4)
         tk.Checkbutton(
-            expr_row2,
+            expr_row3,
             text="Invert space pedal",
             variable=space_inv_var,
             command=on_space_inv,
@@ -470,6 +639,22 @@ class SettingsWindow:
             fg=_STATUS_FG,
             selectcolor=_KEY,
         ).pack(side="left", padx=(12, 4))
+        tk.Label(
+            expr_fr,
+            text=(
+                "AT deadzone: travel fraction before held notes send aftertouch.  "
+                "Continuous DZ: travel fraction before CC / pitch bend / analog sustain start sending."
+            ),
+            bg=_BG,
+            fg=_STATUS_FG,
+            font=("Segoe UI", 8),
+            anchor="w",
+            justify="left",
+        ).pack(fill="x", padx=4, pady=(4, 0))
+
+    def _build_layout_section(self, body: Any, add_reset_button: Any) -> None:
+        import tkinter as tk
+        import tkinter.ttk as ttk
 
         layout_fr = tk.LabelFrame(
             body, text="Layout", bg=_BG, fg=_STATUS_FG, padx=6, pady=6
@@ -511,106 +696,6 @@ class SettingsWindow:
         _attach_overlay_combobox(low_oct_box, list_rows=len(ROW_OCTAVE_SEMITONE_CHOICES))
         _no_takefocus(low_oct_box)
 
-        nav_fr = tk.LabelFrame(
-            body, text="Navigation keys", bg=_BG, fg=_STATUS_FG, padx=6, pady=6
-        )
-        nav_fr.pack(fill="x", pady=(0, 8))
-        add_reset_button(nav_fr, "Navigation keys")
-        nav_row = tk.Frame(nav_fr, bg=_BG)
-        nav_row.pack(fill="x")
-
-        nav_cc_vars: dict[int, tk.StringVar] = {}
-        nav_cc_entries: dict[int, tk.Spinbox] = {}
-        self._nav_cc_vars = nav_cc_vars
-        self._nav_cc_entries = nav_cc_entries
-
-        del_nav_var = tk.StringVar(value=nav_labels[1])
-        pgup_nav_var = tk.StringVar(value=nav_action_label("pitch_up"))  # type: ignore[arg-type]
-        pgdn_nav_var = tk.StringVar(value=nav_action_label("pitch_down"))  # type: ignore[arg-type]
-        self._del_nav_var = del_nav_var
-        self._pgup_nav_var = pgup_nav_var
-        self._pgdn_nav_var = pgdn_nav_var
-
-        def refresh_nav_cc_fields() -> None:
-            for vk, var in (
-                (VK_DELETE, del_nav_var),
-                (VK_PRIOR, pgup_nav_var),
-                (VK_NEXT, pgdn_nav_var),
-            ):
-                entry = nav_cc_entries[vk]
-                show = nav_action_id_from_label(var.get()) == "cc"
-                if show and not entry.winfo_ismapped():
-                    entry.pack(side="left", padx=(0, 6))
-                elif not show and entry.winfo_ismapped():
-                    entry.pack_forget()
-
-        self._refresh_nav_cc_fields = refresh_nav_cc_fields
-
-        def add_nav_combo(side_label: str, var: tk.StringVar, vk: int) -> None:
-            group = tk.Frame(nav_row, bg=_BG)
-            group.pack(side="left", padx=(4, 0))
-            tk.Label(group, text=side_label, bg=_BG, fg=_STATUS_FG).pack(
-                side="left", padx=(0, 2)
-            )
-            box = ttk.Combobox(
-                group,
-                textvariable=var,
-                values=nav_labels,
-                state="readonly",
-                width=9,
-                style=_COMBO_STYLE,
-            )
-            box.pack(side="left", padx=2)
-            _attach_overlay_combobox(box, list_rows=len(nav_labels))
-            _no_takefocus(box)
-            default_cc = {VK_DELETE: "11", VK_PRIOR: "12", VK_NEXT: "13"}.get(vk, "11")
-            cc_var = tk.StringVar(value=default_cc)
-            nav_cc_vars[vk] = cc_var
-            cc_spin = tk.Spinbox(
-                group,
-                from_=0,
-                to=127,
-                increment=1,
-                textvariable=cc_var,
-                width=4,
-                justify="center",
-                bg=_KEY,
-                fg=_CAP,
-                buttonbackground=_KEY_EDGE,
-                highlightthickness=0,
-                bd=1,
-                relief="solid",
-            )
-            nav_cc_entries[vk] = cc_spin
-            _no_takefocus(cc_spin)
-
-            def on_cc(_event: object = None) -> None:
-                if self.syncing["v"]:
-                    return
-                if nav_action_id_from_label(var.get()) != "cc":
-                    return
-                try:
-                    self._controller.set_nav_cc_number(vk, int(cc_var.get()))
-                except ValueError:
-                    pass
-
-            def on_sel(_event: object = None) -> None:
-                if self.syncing["v"]:
-                    return
-                aid = nav_action_id_from_label(var.get())
-                self._controller.set_nav_key_action(vk, aid)
-                refresh_nav_cc_fields()
-
-            box.bind("<<ComboboxSelected>>", on_sel)
-            cc_spin.bind("<FocusOut>", on_cc)
-            cc_spin.bind("<Return>", on_cc)
-            cc_spin.bind("<ButtonRelease-1>", lambda _e: top.after_idle(on_cc))
-
-        add_nav_combo("Del", del_nav_var, VK_DELETE)
-        add_nav_combo("PgUp", pgup_nav_var, VK_PRIOR)
-        add_nav_combo("PgDn", pgdn_nav_var, VK_NEXT)
-        refresh_nav_cc_fields()
-
         def on_top_oct(_event: object = None) -> None:
             if self.syncing["v"]:
                 return
@@ -634,6 +719,9 @@ class SettingsWindow:
         top_oct_box.bind("<<ComboboxSelected>>", on_top_oct)
         low_oct_box.bind("<<ComboboxSelected>>", on_low_oct)
 
+    def _build_calibration_section(self, body: Any, top: Any, add_reset_button: Any) -> None:
+        import tkinter as tk
+
         hall_off = tk.Label(
             body,
             text="Hall effect not active (velocity uses humanize/fixed).",
@@ -651,17 +739,18 @@ class SettingsWindow:
 
         tune_row = tk.Frame(hall_fr, bg=_BG)
         tune_row.pack(fill="x", pady=(0, 6))
-        tk.Label(tune_row, text="Actuation raw", bg=_BG, fg=_STATUS_FG).pack(
+        tk.Label(tune_row, text="Actuation %", bg=_BG, fg=_STATUS_FG).pack(
             side="left", padx=(4, 2)
         )
-        actuation_var = tk.StringVar(value="150")
+        actuation_var = tk.StringVar(value="19")
         self._actuation_var = actuation_var
         act_spin = tk.Spinbox(
             tune_row,
-            from_=20,
-            to=400,
+            from_=0,
+            to=95,
+            increment=1,
             textvariable=actuation_var,
-            width=5,
+            width=4,
             justify="center",
             bg=_KEY,
             fg=_CAP,
@@ -671,6 +760,7 @@ class SettingsWindow:
             relief="solid",
         )
         act_spin.pack(side="left", padx=2)
+        self._act_spin = act_spin
         _no_takefocus(act_spin)
         tk.Label(tune_row, text="Stroke max ms", bg=_BG, fg=_STATUS_FG).pack(
             side="left", padx=(12, 2)
@@ -692,13 +782,16 @@ class SettingsWindow:
             relief="solid",
         )
         stroke_spin.pack(side="left", padx=2)
+        self._stroke_spin = stroke_spin
         _no_takefocus(stroke_spin)
 
         def on_actuation(_event: object = None) -> None:
             if self.syncing["v"]:
                 return
             try:
-                self._controller.set_hall_actuation_raw(int(actuation_var.get()))
+                pct = max(0.0, min(95.0, float(actuation_var.get())))
+                raw = max(20, int(round(pct / 100.0 * max(1, self._hall_scale_max))))
+                self._controller.set_hall_actuation_raw(raw)
             except ValueError:
                 pass
 
@@ -710,10 +803,14 @@ class SettingsWindow:
             except ValueError:
                 pass
 
+        act_spin.configure(command=lambda: act_spin.after_idle(on_actuation))
+        stroke_spin.configure(command=lambda: stroke_spin.after_idle(on_stroke_max))
         act_spin.bind("<FocusOut>", on_actuation)
         act_spin.bind("<Return>", on_actuation)
+        act_spin.bind("<ButtonRelease-1>", lambda _e: act_spin.after_idle(on_actuation))
         stroke_spin.bind("<FocusOut>", on_stroke_max)
         stroke_spin.bind("<Return>", on_stroke_max)
+        stroke_spin.bind("<ButtonRelease-1>", lambda _e: stroke_spin.after_idle(on_stroke_max))
 
         cal_row = tk.Frame(hall_fr, bg=_BG)
         cal_row.pack(fill="x", pady=(0, 4))
@@ -1228,6 +1325,11 @@ class SettingsWindow:
             if not self._hall_off_label.winfo_ismapped():
                 self._hall_off_label.pack(fill="x", pady=(0, 4))
 
+        try:
+            focused = self._top.focus_get()
+        except Exception:
+            focused = None
+
         self.syncing["v"] = True
         try:
             want_top = f"{int(snap.high_row_octave_offset):+d}"
@@ -1244,28 +1346,6 @@ class SettingsWindow:
                 and self._low_oct_var.get() != want_low
             ):
                 self._low_oct_var.set(want_low)
-            for var, action in (
-                (self._del_nav_var, snap.nav_delete_action),
-                (self._pgup_nav_var, snap.nav_pgup_action),
-                (self._pgdn_nav_var, snap.nav_pgdn_action),
-            ):
-                if var is None:
-                    continue
-                label = nav_action_label(action)  # type: ignore[arg-type]
-                if var.get() != label:
-                    var.set(label)
-            for vk, cc_num in (
-                (VK_DELETE, snap.del_cc),
-                (VK_PRIOR, snap.pgup_cc),
-                (VK_NEXT, snap.pgdn_cc),
-            ):
-                if cc_num is not None:
-                    want_cc = str(int(cc_num))
-                    cc_var = self._nav_cc_vars.get(vk)
-                    if cc_var is not None and cc_var.get() != want_cc:
-                        cc_var.set(want_cc)
-            if self._refresh_nav_cc_fields is not None:
-                self._refresh_nav_cc_fields()
 
             if self._port_var is not None and snap.settings_midi_port:
                 if self._port_var.get() != snap.settings_midi_port:
@@ -1302,10 +1382,22 @@ class SettingsWindow:
                 want_at = 1 if snap.settings_aftertouch_enabled else 0
                 if int(self._at_enabled_var.get()) != want_at:
                     self._at_enabled_var.set(want_at)
-            if self._at_dz_var is not None:
+            if self._at_dz_var is not None and focused is not self._at_dz_spin:
                 want_dz = f"{snap.settings_aftertouch_deadzone:.2f}"
                 if self._at_dz_var.get() != want_dz:
                     self._at_dz_var.set(want_dz)
+            if self._at_start_var is not None and focused is not self._at_start_spin:
+                want_as = str(int(snap.settings_aftertouch_start_pct))
+                if self._at_start_var.get() != want_as:
+                    self._at_start_var.set(want_as)
+            if self._at_end_var is not None and focused is not self._at_end_spin:
+                want_ae = str(int(snap.settings_aftertouch_end_pct))
+                if self._at_end_var.get() != want_ae:
+                    self._at_end_var.set(want_ae)
+            if self._cont_dz_var is not None and focused is not self._cont_dz_spin:
+                want_cdz = f"{snap.continuous_deadzone:.2f}"
+                if self._cont_dz_var.get() != want_cdz:
+                    self._cont_dz_var.set(want_cdz)
             if self._space_en_var is not None:
                 want_sp = 1 if snap.settings_space_pedal_enabled else 0
                 if int(self._space_en_var.get()) != want_sp:
@@ -1314,11 +1406,13 @@ class SettingsWindow:
                 want_inv = 1 if snap.settings_space_pedal_invert else 0
                 if int(self._space_inv_var.get()) != want_inv:
                     self._space_inv_var.set(want_inv)
-            if self._actuation_var is not None:
-                want_act = str(int(snap.settings_actuation_raw))
+            self._hall_scale_max = max(1, int(snap.settings_hall_scale_max))
+            if self._actuation_var is not None and focused is not self._act_spin:
+                pct = int(round(100.0 * int(snap.settings_actuation_raw) / self._hall_scale_max))
+                want_act = str(max(0, min(95, pct)))
                 if self._actuation_var.get() != want_act:
                     self._actuation_var.set(want_act)
-            if self._stroke_max_var is not None:
+            if self._stroke_max_var is not None and focused is not self._stroke_spin:
                 want_st = str(int(snap.settings_stroke_max_ms))
                 if self._stroke_max_var.get() != want_st:
                     self._stroke_max_var.set(want_st)
@@ -1395,3 +1489,4 @@ class SettingsWindow:
                     self._draw_cal_histogram(hist_sig, knot_sig, cluster_sig)
         finally:
             self.syncing["v"] = False
+        self._remap_panel.sync_from_snapshot(snap)

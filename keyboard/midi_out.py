@@ -129,50 +129,40 @@ class MidiOut:
     def _resolve_ch(self, channel: int | None) -> int:
         return self.channel if channel is None else channel
 
+    def _send(self, msg: int) -> None:
+        h = self._h
+        if h:
+            self._short_msg(h, msg)
+
     def note_on(self, note: int, velocity: int, channel: int | None = None) -> None:
         ch = self._resolve_ch(channel)
-        self._short_msg(
-            self._h,
-            (0x90 | ch) | ((note & 0x7F) << 8) | ((velocity & 0x7F) << 16),
-        )
+        self._send((0x90 | ch) | ((note & 0x7F) << 8) | ((velocity & 0x7F) << 16))
 
     def note_off(self, note: int, velocity: int = 0, channel: int | None = None) -> None:
         ch = self._resolve_ch(channel)
-        self._short_msg(
-            self._h,
-            (0x80 | ch) | ((note & 0x7F) << 8) | ((velocity & 0x7F) << 16),
-        )
+        self._send((0x80 | ch) | ((note & 0x7F) << 8) | ((velocity & 0x7F) << 16))
 
     def control_change(self, cc: int, value: int, channel: int | None = None) -> None:
         ch = self._resolve_ch(channel)
-        self._short_msg(
-            self._h,
-            (0xB0 | ch) | ((cc & 0x7F) << 8) | ((value & 0x7F) << 16),
-        )
+        self._send((0xB0 | ch) | ((cc & 0x7F) << 8) | ((value & 0x7F) << 16))
 
     def poly_aftertouch(self, note: int, pressure: int, channel: int | None = None) -> None:
         ch = self._resolve_ch(channel)
-        self._short_msg(
-            self._h,
+        self._send(
             (0xA0 | ch)
             | ((note & 0x7F) << 8)
-            | ((max(0, min(127, int(pressure))) & 0x7F) << 16),
+            | ((max(0, min(127, int(pressure))) & 0x7F) << 16)
         )
 
     def channel_aftertouch(self, pressure: int, channel: int | None = None) -> None:
         ch = self._resolve_ch(channel)
-        self._short_msg(
-            self._h,
-            (0xD0 | ch)
-            | ((max(0, min(127, int(pressure))) & 0x7F) << 8),
-        )
+        self._send((0xD0 | ch) | ((max(0, min(127, int(pressure))) & 0x7F) << 8))
 
     def pitch_bend(self, value: int, channel: int | None = None) -> None:
         ch = self._resolve_ch(channel)
         value = max(0, min(16383, int(value)))
-        self._short_msg(
-            self._h,
-            (0xE0 | ch) | ((value & 0x7F) << 8) | (((value >> 7) & 0x7F) << 16),
+        self._send(
+            (0xE0 | ch) | ((value & 0x7F) << 8) | (((value >> 7) & 0x7F) << 16)
         )
 
     def sustain(self, down: bool, channel: int | None = None) -> None:
@@ -194,10 +184,12 @@ class MidiOut:
         winmm.midiOutReset(self._handle)
 
     def close(self) -> None:
-        if self._handle:
+        h = self._handle
+        if h:
             try:
                 self.panic()
             except RuntimeError:
                 pass
-            winmm.midiOutClose(self._handle)
+            self._h = None
             self._handle = wintypes.HANDLE()
+            winmm.midiOutClose(h)

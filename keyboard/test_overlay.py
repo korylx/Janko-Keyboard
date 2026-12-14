@@ -134,62 +134,41 @@ class NoteLabelTests(unittest.TestCase):
         self.assertEqual(base[VK_LMENU][1], "\u22121 oct")
         self.assertEqual(base[VK_LCONTROL][1], "\u22122 oct")
         self.assertEqual(base[VK_RCONTROL][1], "+1 oct")
-        self.assertEqual(base[VK_F11][1], "bend")
-        self.assertEqual(base[VK_F12][1], "bend")
 
 
 class ModifierLabelTests(unittest.TestCase):
-    def test_cc_keys_use_configured_numbers_and_page_down_is_bend(self) -> None:
+    def test_remapped_nav_and_f_keys_show_labels(self) -> None:
         labels = key_labels(
             make_snapshot(
-                del_cc=21,
-                pgup_cc=22,
-                lctrl_cc=23,
-                lctrl_bend=False,
-                pgdn_bend=True,
-                nav_delete_action="expression",
-                nav_pgup_action="cc",
-                nav_pgdn_action="pitch_down",
+                key_remaps=(
+                    (VK_DELETE, {"action": "cc", "cc": 21}),
+                    (VK_PRIOR, {"action": "cc", "cc": 22}),
+                    (VK_NEXT, {"action": "pitch_bend", "direction": "down"}),
+                    (VK_F11, {"action": "cc", "cc": 24}),
+                    (VK_F12, {"action": "pitch_bend", "direction": "up"}),
+                )
             )
         )
         self.assertEqual(labels[VK_DELETE][1], "CC21")
         self.assertEqual(labels[VK_PRIOR][1], "CC22")
         self.assertEqual(labels[VK_LCONTROL][1], "\u22122 oct")
-        self.assertEqual(labels[VK_NEXT][1], "bend ↓")
+        self.assertEqual(labels[VK_NEXT][1], "bend \u2193")
+        self.assertEqual(labels[VK_F11][1], "CC24")
+        self.assertEqual(labels[VK_F12][1], "bend \u2191")
 
-    def test_disabled_cc_and_bend_stay_blank(self) -> None:
+    def test_off_remap_and_space_label(self) -> None:
         labels = key_labels(
             make_snapshot(
-                del_cc=None,
-                pgup_cc=None,
-                lctrl_cc=None,
-                lctrl_bend=False,
-                pgdn_bend=False,
                 space_cc=None,
-                nav_delete_action="off",
-                nav_pgup_action="off",
-                nav_pgdn_action="off",
+                key_remaps=(
+                    (VK_DELETE, {"action": "off"}),
+                    (VK_F12, {"action": "off"}),
+                ),
             )
         )
-        self.assertEqual(labels[VK_DELETE][1], "")
-        self.assertEqual(labels[VK_PRIOR][1], "")
-        self.assertEqual(labels[VK_LCONTROL][1], "\u22122 oct")
-        self.assertEqual(labels[VK_NEXT][1], "")
+        self.assertEqual(labels[VK_DELETE][1], "OFF")
+        self.assertEqual(labels[VK_F12][1], "OFF")
         self.assertEqual(labels[VK_SPACE][1], "Sustain")
-
-    def test_arrow_cc_mode_labels(self) -> None:
-        labels = key_labels(
-            make_snapshot(
-                arrow_mode="cc",
-                arrow_lr_cc=14,
-                arrow_ud_cc=15,
-            )
-        )
-        self.assertEqual(labels[VK_LEFT][1], "CC14\u2193")
-        self.assertEqual(labels[VK_RIGHT][1], "CC14\u2191")
-        self.assertEqual(labels[VK_DOWN][1], "CC15\u2193")
-        self.assertEqual(labels[VK_UP][1], "CC15\u2191")
-
 
 class GeometryTests(unittest.TestCase):
     def test_named_widths_and_every_layout_note_has_a_rect(self) -> None:
@@ -197,6 +176,36 @@ class GeometryTests(unittest.TestCase):
         self.assertEqual(next(k.w for k in KEYS if k.cap == "Bksp"), 2)
         self.assertEqual(next(k.w for k in KEYS if k.cap == "Space"), 6.25)
         self.assertIn(1033, KEY_BY_VK)
+
+    def test_controller_natural_note_matches_overlay_live_midi(self) -> None:
+        from unittest.mock import MagicMock, patch
+        from overlay_model import _live_midi
+
+        proc = MagicMock()
+        with (
+            patch("hook.user32", MagicMock()),
+            patch("hook.LowLevelKeyboardProc", proc),
+            patch("hook.LowLevelMouseProc", proc),
+        ):
+            from hook import KeyboardController
+
+            midi = MagicMock()
+            midi.channel = 0
+            ctl = KeyboardController(
+                midi,
+                root_note=46,
+                velocities={"default": 80},
+                layout="extended_janko",
+                hall_effect={"enabled": False},
+                bottom_rows_semitones=2,
+            )
+            ctl.enabled = True
+            ctl.set_transpose(3)
+            ctl.set_high_row_octave_offset(-12)
+            ctl.set_lower_row_octave_offset(12)
+            snap = ctl.overlay_snapshot()
+            for vk in ctl.offsets:
+                self.assertEqual(ctl._natural_note(vk, 0), _live_midi(snap, vk))
         rows: dict[int, float] = {}
         for key in KEYS:
             self.assertGreater(key.w, 0)

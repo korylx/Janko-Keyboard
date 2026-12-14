@@ -23,13 +23,13 @@ Context for AI agents working on this tree. **User-facing** setup and key maps l
 | `attackshark_analog.py`                            | Hall polling / travel (when `hall_effect.enabled`)                                       |
 | `midi_out.py`                                      | WinMM MIDI out                                                                           |
 | `overlay_ui.py` (`AppWindow`) / `overlay_model.py` | Main map window (Scroll Lock toggles visibility)                                         |
-| `overlay_settings.py` (`SettingsWindow`)             | **Settings…** Toplevel: MIDI, window, expression, layout/nav, hall strike tuning        |
+| `overlay_settings.py` (`SettingsWindow`) / `overlay_remap.py` | **Settings…** Toplevel: Settings tab (MIDI, window, expression, layout, strike tuning) + Remap Keys tab (`key_remaps`) |
 | `strike_estimators.py` / `strike_calibration.py`   | Note-on speed: motion-mean only; optional piecewise cal (`knots`) from sweep or soft/hard |
 | `config_io.py`                                     | `save_config()` — GUI writes selective keys back to `config.json`                        |
 
-**UI split:** Main row = scale, tonic, transpose, RGB, **Settings…**. Rare/setup lives in `SettingsWindow`; do not cram calibration histogram or nav CC back onto the map strip.
+**UI split:** Main row = scale, tonic, transpose, RGB, **Settings…**, **Remap Keys…** (opens `SettingsWindow` on the Remap Keys tab). Rare/setup lives in `SettingsWindow`; do not cram calibration histogram or per-key CC/bend controls back onto the map strip.
 
-**Config persistence:** `KeyboardController.bind_config_storage()` + `_persist_config()`. Settings and main-map scale/RGB/nav/octaves save to `config.json`. Strike cal always persisted under `hall_effect.strike.calibration`. **MIDI `port`** is saved but needs **app restart**; channel/dual_channel update `MidiOut` at runtime.
+**Config persistence:** `KeyboardController.bind_config_storage()` + `_persist_config()`. Settings, `key_remaps`, and main-map scale/RGB/octaves save to `config.json`. Strike cal always persisted under `hall_effect.strike.calibration`. **MIDI `port`** is saved but needs **app restart**; channel/dual_channel update `MidiOut` at runtime.
 
 **Hall strike (current design):** `stroke_max_ms` motion-anchored mean speed → MIDI; depth/accel/modes removed as noise. Cal **replaces** default curve when enabled. Shipped `config.json` may include factory `knots`.
 
@@ -83,7 +83,7 @@ Context for AI agents working on this tree. **User-facing** setup and key maps l
 ## Tests (from `keyboard/`)
 
 ```bash
-python3 -m unittest test_hook_modifiers test_arm_chord_vk test_arrow_cc test_extended_janko test_status_sink -q
+python3 -m unittest discover -s . -p "test_*.py" -q
 ```
 
 Hook integration and Caps behavior require **manual test on Windows** (GUI smoke):
@@ -105,3 +105,8 @@ Hook integration and Caps behavior require **manual test on Windows** (GUI smoke
 - Update **README.md** if user-visible keys, arm chord, config keys, or Settings scope change.
 - Update **this file** only for architecture/invariants agents must keep straight—not for release notes or bug history.
 - New settings controls: add hook setter + snapshot fields on `OverlaySnapshot` + sync in `SettingsWindow.sync_from_snapshot`; prefer persisting via `_persist_config()` unless explicitly session-only.
+
+## Delegating subagent work (CLI)
+
+- You can delegate subagent tasks via terminal using the `agent` CLI (`agent --cwd /workspace/keyboard --always-approve -p "..."`) or `codex` CLI.
+- **Prefer `agent` CLI over `codex` (and over built-in subagents when requested) for quota reasons.** Keep prompts focused (single-file or small-scope edits) so headless `agent` runs complete quickly without stalling.

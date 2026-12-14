@@ -295,6 +295,28 @@ def midi_note(
     return note
 
 
+def resolve_mapped_midi_note(
+    vk_code: int,
+    *,
+    layout: str,
+    root_note: int,
+    offsets: dict[int, int],
+    transpose: int = 0,
+    octave: int = 0,
+    upper_hold: int = 0,
+    lower_hold: int = 0,
+) -> int | None:
+    """Compute MIDI note for ``vk_code`` applying transpose, octave, and row-zone holds."""
+    if vk_code not in offsets:
+        return None
+    shift = int(transpose) + int(octave)
+    if vk_code in upper_octave_shift_vks_for(layout):
+        shift += int(upper_hold)
+    if vk_code in lower_octave_shift_vks_for(layout):
+        shift += int(lower_hold)
+    return midi_note(vk_code, root_note, offsets, shift)
+
+
 def layout_presets() -> dict[str, dict[int, int]]:
     """Named offset tables for overlay/tests (spread/compact × extended/janko)."""
     return {

@@ -4,35 +4,30 @@ from __future__ import annotations
 
 from typing import Any
 
-from overlay_model import VK_DELETE, VK_NEXT, VK_PRIOR
-
 
 SETTINGS_DEFAULTS: dict[str, dict[str, Any]] = {
     "MIDI": {
         "port": "loopMIDI Port", "channel": 0, "dual_channel": True,
         "high_rows": 1, "space_both": True,
     },
-    "Window": {"always_on_top": False, "start_armed": True, "sharps_as_flats": False},
+    "Window": {"always_on_top": True, "start_armed": True, "sharps_as_flats": True},
     "Expression": {
-        "aftertouch": True, "deadzone": 0.4, "space_enabled": True,
-        "space_invert": False,
+        "aftertouch": True, "deadzone": 0.4, "at_start_pct": 0, "at_end_pct": 100,
+        "space_enabled": True, "space_invert": False,
     },
     "Layout": {"high_octave": 0, "low_octave": 0},
-    "Navigation keys": {
-        "delete": "expression", "page_up": "pitch_up", "page_down": "pitch_down",
-        "delete_cc": 11, "page_up_cc": 12, "page_down_cc": 13,
-    },
+    "Remap keys": {},
     "Strike velocity": {
-        "actuation_raw": 150, "stroke_max_ms": 200, "cal_enabled": False,
+        "actuation_raw": 150, "stroke_max_ms": 200, "cal_enabled": True,
         "midi_soft": 15, "midi_hard": 127,
         "knots": (
-            (3.568, 15),
-            (21.977, 38),
-            (28.893, 56),
-            (36.952, 74),
-            (54.24, 91),
-            (83.467, 105),
-            (167.843, 127),
+            (5.362, 15),
+            (14.534, 63),
+            (22.278, 76),
+            (32.496, 87),
+            (59.943, 97),
+            (183.784, 97),
+            (212.942, 127),
         ),
     },
 }
@@ -58,19 +53,15 @@ def apply_settings_reset(controller: Any, panel: str | None = None) -> tuple[str
         elif name == "Expression":
             controller.set_aftertouch_enabled(d["aftertouch"])
             controller.set_aftertouch_deadzone(d["deadzone"])
+            controller.set_aftertouch_start_pct(d["at_start_pct"])
+            controller.set_aftertouch_end_pct(d["at_end_pct"])
             controller.set_space_pedal_enabled(d["space_enabled"])
             controller.set_space_pedal_invert(d["space_invert"])
         elif name == "Layout":
             controller.set_high_row_octave_offset(d["high_octave"])
             controller.set_lower_row_octave_offset(d["low_octave"])
-        elif name == "Navigation keys":
-            for vk, action, cc in (
-                (VK_DELETE, d["delete"], d["delete_cc"]),
-                (VK_PRIOR, d["page_up"], d["page_up_cc"]),
-                (VK_NEXT, d["page_down"], d["page_down_cc"]),
-            ):
-                controller.set_nav_cc_number(vk, cc)
-                controller.set_nav_key_action(vk, action)
+        elif name == "Remap keys":
+            controller.reset_default_key_remaps()
         elif name == "Strike velocity":
             controller.set_hall_actuation_raw(d["actuation_raw"])
             controller.set_stroke_max_ms(d["stroke_max_ms"])

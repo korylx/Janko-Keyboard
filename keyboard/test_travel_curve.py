@@ -96,6 +96,10 @@ class TravelCurveTests(unittest.TestCase):
         self.assertEqual(center, PITCH_CENTER)
         self.assertAlmostEqual(full, 0, delta=2)
 
+    def test_from_dict_allows_deadzone_up_to_0_9(self) -> None:
+        self.assertAlmostEqual(TravelCurve.from_dict({"deadzone": 0.75}).deadzone, 0.75)
+        self.assertAlmostEqual(TravelCurve.from_dict({"deadzone": 0.95}).deadzone, 0.9)
+
 
 if __name__ == "__main__":
     unittest.main()

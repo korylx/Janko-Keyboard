@@ -295,12 +295,17 @@ class AppWindow:
         transpose_spin.pack(side="left", padx=4)
         _no_takefocus(transpose_spin)
 
+        from overlay_remap import remap_fill_and_edge
         from overlay_settings import SettingsWindow
+        from key_remaps import parse_key_remap
 
         settings_win = SettingsWindow(self._controller)
 
         def open_settings() -> None:
-            settings_win.open_or_raise(root)
+            settings_win.open_or_raise(root, tab="settings")
+
+        def open_remap() -> None:
+            settings_win.open_or_raise(root, tab="remap")
 
         settings_btn = tk.Button(
             row1,
@@ -313,8 +318,22 @@ class AppWindow:
             relief="solid",
             bd=1,
         )
-        settings_btn.pack(side="left", padx=(12, 8))
+        settings_btn.pack(side="left", padx=(12, 4))
         _no_takefocus(settings_btn)
+
+        remap_btn = tk.Button(
+            row1,
+            text="Remap Keys…",
+            command=open_remap,
+            bg=_KEY,
+            fg=_CAP,
+            activebackground=_KEY_EDGE,
+            activeforeground=_CAP,
+            relief="solid",
+            bd=1,
+        )
+        remap_btn.pack(side="left", padx=(0, 8))
+        _no_takefocus(remap_btn)
 
         syncing = {"v": False}
 
@@ -506,7 +525,18 @@ class AppWindow:
             root.update_idletasks()
             place(int(canvas.winfo_width()), int(canvas.winfo_height()))
 
+        closing = [False]
+        after_id: list[str | None] = [None]
+        last_flats: list[bool | None] = [None]
+
         def on_close() -> None:
+            closing[0] = True
+            if after_id[0] is not None:
+                try:
+                    root.after_cancel(after_id[0])
+                except Exception:
+                    pass
+                after_id[0] = None
             settings_win.close()
             if self._on_quit is not None:
                 self._on_quit()
@@ -516,6 +546,8 @@ class AppWindow:
 
         def tick() -> None:
             nonlocal signature
+            if closing[0]:
+                return
             try:
                 snap = self._controller.overlay_snapshot()
                 if snap.visible:
@@ -530,7 +562,9 @@ class AppWindow:
                     if mode_var.get() != want_mode:
                         mode_var.set(want_mode)
                     tonic_choices = tonic_ui_choices(snap.settings_sharps_as_flats)
-                    tonic_box.configure(values=list(tonic_choices))
+                    if last_flats[0] != snap.settings_sharps_as_flats:
+                        last_flats[0] = snap.settings_sharps_as_flats
+                        tonic_box.configure(values=list(tonic_choices))
                     want_tonic = tonic_choices[snap.scale_tonic_pc % 12]
                     if tonic_var.get() != want_tonic:
                         tonic_var.set(want_tonic)
@@ -571,22 +605,31 @@ class AppWindow:
                     snap.scale_light_message,
                     snap.high_row_octave_offset,
                     snap.lower_row_octave_offset,
-                    snap.nav_delete_action,
-                    snap.nav_pgup_action,
-                    snap.nav_pgdn_action,
+                    snap.remap_upper_semitones,
+                    snap.remap_lower_semitones,
+                    snap.key_remaps,
                     tuple(labels[key.vk] for key in KEYS),
                 )
                 if sig != signature:
                     signature = sig
+                    remaps_by_vk = {}
+                    for rvk, rraw in snap.key_remaps:
+                        parsed_r = parse_key_remap(rraw)
+                        if parsed_r is not None:
+                            remaps_by_vk[int(rvk)] = parsed_r
                     for key in KEYS:
                         cap_text, action_text = labels[key.vk]
                         rect, cap_id, act_id = items[key.vk]
                         pressed = key.vk in snap.down_vks
-                        base_fill = fills.get(key.vk, _KEY)
+                        r_obj = remaps_by_vk.get(key.vk)
+                        if r_obj is not None:
+                            base_fill, base_edge = remap_fill_and_edge(r_obj)
+                        else:
+                            base_fill, base_edge = fills.get(key.vk, _KEY), _KEY_EDGE
                         canvas.itemconfig(
                             rect,
                             fill=_DOWN if pressed else base_fill,
-                            outline=_DOWN if pressed else _KEY_EDGE,
+                            outline=_DOWN if pressed else base_edge,
                         )
                         canvas.itemconfig(
                             cap_id,
@@ -599,9 +642,18 @@ class AppWindow:
                             fill=_DOWN_TEXT if pressed else _ACTION,
                         )
                     status.config(text=status_text(snap))
+            except tk.TclError:
+                return
             except Exception as exc:  # noqa: BLE001
-                status.config(text=f"overlay: {exc}")
-            root.after(_POLL_MS, tick)
+                try:
+                    status.config(text=f"overlay: {exc}")
+                except tk.TclError:
+                    return
+            if not closing[0]:
+                try:
+                    after_id[0] = root.after(_POLL_MS, tick)
+                except tk.TclError:
+                    pass
 
         root.after(0, tick)
         try:

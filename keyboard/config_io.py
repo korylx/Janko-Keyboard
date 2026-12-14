@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
 
 def save_config(path: Path, cfg: dict[str, Any]) -> None:
     text = json.dumps(cfg, indent=2, ensure_ascii=False) + "\n"
-    path.write_text(text, encoding="utf-8")
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
 
 
 def set_scale_light_config(

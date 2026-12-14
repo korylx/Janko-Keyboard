@@ -7,6 +7,7 @@ import ctypes
 import gc
 import sys
 import threading
+import time
 from ctypes import wintypes
 from pathlib import Path
 from typing import Any, Callable
@@ -219,7 +220,8 @@ class MidiRuntime:
         try:
             self._run_loop()
         except BaseException as exc:
-            self._bootstrap_error = exc
+            if not self._ready.is_set():
+                self._bootstrap_error = exc
             self._ready.set()
             raise
         if self._bootstrap_error is not None:
@@ -229,7 +231,8 @@ class MidiRuntime:
         try:
             self._run_loop()
         except BaseException as exc:
-            self._bootstrap_error = exc
+            if not self._ready.is_set():
+                self._bootstrap_error = exc
             self._ready.set()
             raise
 
@@ -302,11 +305,11 @@ class MidiRuntime:
 
         cfg = self._cfg
         emit = self._on_status
-        cc_y_raw = cfg.get("mouse_cc_y", 11)
+        cc_y_raw = cfg.get("mouse_cc_y", None)
         cc_y = None if cc_y_raw in (None, "null") else int(cc_y_raw)
         mouse_pitch_bend = bool(cfg.get("mouse_pitch_bend", False))
         mouse_wheel_pitch = bool(cfg.get("mouse_wheel_pitch", False))
-        wheel_cc = cfg.get("mouse_wheel_cc", 1)
+        wheel_cc = cfg.get("mouse_wheel_cc", None)
         wheel_cc_arg = None if wheel_cc in (None, "null") else int(wheel_cc)
 
         channel = int(cfg.get("channel", 0))
@@ -382,24 +385,15 @@ class MidiRuntime:
             hall_analog=hall_reader,
             hall_effect=hall_cfg,
             aftertouch=cfg.get("aftertouch"),
-            del_cc=cfg.get("del_cc"),
-            pgup_pitch=cfg.get("pgup_pitch"),
-            pgdn_pitch=cfg.get("pgdn_pitch"),
-            f11_cc=cfg.get("f11_cc"),
-            f12_cc=cfg.get("f12_cc"),
             scale_fun_keys=cfg.get("scale_fun_keys"),
-            nav_keys=cfg.get("nav_keys"),
             space_pedal=cfg.get("space_pedal"),
-            lctrl_cc=cfg.get("lctrl_cc"),
-            f11_pitch=cfg.get("f11_pitch"),
-            f12_pitch=cfg.get("f12_pitch"),
-            arrow_cc=cfg.get("arrow_cc"),
             overlay_visible=bool(overlay_cfg.get("enabled", False)),
             arm_chord_vk=cfg.get("arm_chord_vk", "a"),
             start_armed=bool(cfg.get("start_armed", True)),
             bottom_rows_semitones=int(cfg.get("bottom_rows_semitones", 2)),
             scale_light=scale_light_cfg,
             gui_raw_keyboard=self._gui_raw_keyboard,
+            key_remaps=cfg.get("key_remaps"),
         )
         self.controller = controller
         self._cfg = cfg
@@ -452,6 +446,7 @@ class MidiRuntime:
             atexit.register(lambda: self.request_shutdown(reason="atexit"))
 
         msg = MSG()
+        last_poll_error_at: float | None = None
         try:
             while True:
                 with self._shutdown_lock:
@@ -467,8 +462,14 @@ class MidiRuntime:
                         self.shutdown(reason=reason)
                         return
                     user32.DispatchMessageW(ctypes.byref(msg))
-                controller.poll_wheel_snap()
-                controller.poll_hall()
+                try:
+                    controller.poll_wheel_snap()
+                    controller.poll_hall()
+                except Exception as exc:
+                    now = time.monotonic()
+                    if last_poll_error_at is None or now - last_poll_error_at >= 2.0:
+                        last_poll_error_at = now
+                        emit(f"poll error: {exc}")
         finally:
             with self._shutdown_lock:
                 pending = not self._did_shutdown

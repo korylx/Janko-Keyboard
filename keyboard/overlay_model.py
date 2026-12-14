@@ -64,11 +64,9 @@ from keymap import (
     VK_X,
     VK_Y,
     VK_Z,
-    lower_octave_shift_vks_for,
-    midi_note,
     apply_bottom_rows_offset,
     offsets_for,
-    upper_octave_shift_vks_for,
+    resolve_mapped_midi_note,
 )
 
 # Winuser.h codes the keymap module does not define.
@@ -155,25 +153,13 @@ class OverlaySnapshot:
     lctrl_semitones: int
     rctrl_semitones: int
     left_arrow_semitones: int
-    f11_bend: bool
-    f12_bend: bool
     down_vks: frozenset[int]
     velocity_presets: tuple[int, ...]
     hall_velocity: bool
     space_cc: int | None
-    del_cc: int | None
-    pgup_cc: int | None
-    pgdn_cc: int | None
-    lctrl_cc: int | None
-    pgdn_bend: bool
     rctrl_bend: bool
     lctrl_bend: bool
     win_bend: bool
-    arrow_mode: str = "transpose"
-    arrow_lr_cc: int | None = None
-    arrow_ud_cc: int | None = None
-    arrow_lr_value: int | None = None
-    arrow_ud_value: int | None = None
     bottom_rows_semitones: int = 0
     true_janko: bool = False
     scale_light_enabled: bool = False
@@ -183,12 +169,6 @@ class OverlaySnapshot:
     lock_tonic_position: bool = False
     scale_light_message: str = ""
     scale_fun_keys: bool = False
-    pgup_bend: bool = False
-    f11_cc: int | None = None
-    f12_cc: int | None = None
-    nav_delete_action: str = "expression"
-    nav_pgup_action: str = "pitch"
-    nav_pgdn_action: str = "pitch"
     strike_cal_enabled: bool = False
     strike_cal_midi_soft: int = 45
     strike_cal_midi_hard: int = 108
@@ -209,14 +189,21 @@ class OverlaySnapshot:
     settings_channel_high_rows: int = 1
     settings_space_sustain_both: bool = True
     settings_actuation_raw: int = 150
+    settings_hall_scale_max: int = 800
     settings_stroke_max_ms: int = 200
     settings_aftertouch_enabled: bool = True
     settings_aftertouch_deadzone: float = 0.4
+    settings_aftertouch_start_pct: int = 0
+    settings_aftertouch_end_pct: int = 100
     settings_space_pedal_enabled: bool = True
     settings_space_pedal_invert: bool = False
     settings_overlay_always_on_top: bool = False
     settings_start_armed: bool = True
     settings_sharps_as_flats: bool = False
+    key_remaps: tuple[tuple[int, dict[str, object]], ...] = ()
+    remap_upper_semitones: int = 0
+    remap_lower_semitones: int = 0
+    continuous_deadzone: float = 0.2
 
 
 def make_snapshot(**overrides: object) -> OverlaySnapshot:
@@ -239,36 +226,18 @@ def make_snapshot(**overrides: object) -> OverlaySnapshot:
         "lctrl_semitones": 0,
         "rctrl_semitones": 0,
         "left_arrow_semitones": 0,
-        "f11_bend": True,
-        "f12_bend": True,
         "down_vks": frozenset(),
         "velocity_presets": (40, 55, 70, 85, 100, 115),
         "hall_velocity": True,
         "space_cc": 64,
-        "del_cc": 11,
-        "pgup_cc": 12,
-        "lctrl_cc": None,
-        "pgdn_cc": None,
-        "pgdn_bend": True,
         "rctrl_bend": False,
         "lctrl_bend": False,
         "win_bend": False,
-        "arrow_mode": "transpose",
-        "arrow_lr_cc": 14,
-        "arrow_ud_cc": 15,
-        "arrow_lr_value": None,
-        "arrow_ud_value": None,
         "scale_light_enabled": False,
         "scale_mode": "ionian",
         "scale_tonic_pc": 0,
         "scale_light_message": "",
         "scale_fun_keys": False,
-        "pgup_bend": False,
-        "f11_cc": None,
-        "f12_cc": None,
-        "nav_delete_action": "expression",
-        "nav_pgup_action": "pitch",
-        "nav_pgdn_action": "pitch",
     }
     base.update(overrides)
     return OverlaySnapshot(**base)  # type: ignore[arg-type]
@@ -305,56 +274,8 @@ def layout_keeps_daw_modifiers(_layout: str) -> bool:
     return True
 
 
-def f_dual_semitone_offsets(
-    *, f1_hold: bool, f2_hold: bool, f1_sticky: bool = False
-) -> list[int]:
-    """F1/F2 hold: parallel notes one octave below / above the primary (top hand)."""
-    offsets: list[int] = []
-    if f1_hold or f1_sticky:
-        offsets.append(-12)
-    if f2_hold:
-        offsets.append(12)
-    return offsets
-
-
-def dual_midi_notes(primary: int, offsets: list[int]) -> tuple[int, ...]:
-    """Extra sounding MIDI notes for octave layers; skips out-of-range and duplicates."""
-    seen = {primary}
-    out: list[int] = []
-    for off in offsets:
-        n = primary + off
-        if 0 <= n <= 127 and n not in seen:
-            out.append(n)
-            seen.add(n)
-    return tuple(out)
-
-
-def f_dual_claim_allowed(
-    can_claim: bool,
-    has_owner: bool,
-    is_top_hand: bool,
-    offsets: list[int],
-) -> bool:
-    """Whether the next top-hand note-on may take the single F1/F2 octave layer slot."""
-    if has_owner or not can_claim or not is_top_hand or not offsets:
-        return False
-    return True
-
-
-def f_dual_can_open_after_f_key(*, has_owner: bool, offsets: list[int]) -> bool:
-    """After F1/F2 edge: slot open for first note-on only when no owner and F still held."""
-    if has_owner or not offsets:
-        return False
-    return True
-
-
-def f_dual_can_claim_after_owner_release(offsets: list[int]) -> bool:
-    """After the owning note is no longer sounding (key-up or unsustain) while F may still be held."""
-    return bool(offsets)
-
-
 def _f_upper_semitones(snapshot: OverlaySnapshot) -> int:
-    """Left Ctrl is −24. Left Alt is −12. F1/F2 are octave doubles, not transpose."""
+    """Left Ctrl is −24. Left Alt is −12."""
     daw = snapshot.armed and layout_keeps_daw_modifiers(snapshot.layout)
     semi = 0
     if daw and snapshot.lctrl_semitones:
@@ -365,11 +286,15 @@ def _f_upper_semitones(snapshot: OverlaySnapshot) -> int:
 
 
 def _upper_hold(snapshot: OverlaySnapshot) -> int:
-    return snapshot.high_row_octave_offset + _f_upper_semitones(snapshot)
+    return (
+        snapshot.high_row_octave_offset
+        + _f_upper_semitones(snapshot)
+        + int(snapshot.remap_upper_semitones)
+    )
 
 
 def _lower_hold(snapshot: OverlaySnapshot) -> int:
-    shift = snapshot.lower_row_octave_offset
+    shift = snapshot.lower_row_octave_offset + int(snapshot.remap_lower_semitones)
     if snapshot.armed and layout_keeps_daw_modifiers(snapshot.layout):
         shift += int(snapshot.rctrl_semitones)
         shift += int(snapshot.left_arrow_semitones)
@@ -384,14 +309,16 @@ def _live_midi(snapshot: OverlaySnapshot, vk: int) -> int | None:
         snapshot.layout,
         snapshot.bottom_rows_semitones,
     )
-    if vk not in offsets:
-        return None
-    shift = snapshot.transpose + snapshot.octave
-    if vk in upper_octave_shift_vks_for(snapshot.layout):
-        shift += _upper_hold(snapshot)
-    if vk in lower_octave_shift_vks_for(snapshot.layout):
-        shift += _lower_hold(snapshot)
-    return midi_note(vk, snapshot.root_note, offsets, shift)
+    return resolve_mapped_midi_note(
+        vk,
+        layout=snapshot.layout,
+        root_note=snapshot.root_note,
+        offsets=offsets,
+        transpose=snapshot.transpose,
+        octave=snapshot.octave,
+        upper_hold=_upper_hold(snapshot),
+        lower_hold=_lower_hold(snapshot),
+    )
 
 
 def modifier_labels(snapshot: OverlaySnapshot) -> dict[int, str]:
@@ -434,33 +361,6 @@ def modifier_labels(snapshot: OverlaySnapshot) -> dict[int, str]:
         labels[VK_SPACE] = "Sustain"
     else:
         labels[VK_SPACE] = f"CC{int(snapshot.space_cc)}"
-    del_nav = snapshot.nav_delete_action
-    if del_nav in ("pitch", "pitch_up", "pitch_down"):
-        labels[VK_DELETE] = "bend"
-    elif del_nav == "expression" and snapshot.del_cc is not None:
-        labels[VK_DELETE] = f"CC{int(snapshot.del_cc)}"
-    elif del_nav == "cc" and snapshot.del_cc is not None:
-        labels[VK_DELETE] = f"CC{int(snapshot.del_cc)}"
-    pgup_nav = snapshot.nav_pgup_action
-    if pgup_nav in ("pitch", "pitch_up"):
-        labels[VK_PRIOR] = "bend ↑"
-    elif pgup_nav == "pitch_down":
-        labels[VK_PRIOR] = "bend ↓"
-    elif pgup_nav in ("expression", "cc") and snapshot.pgup_cc is not None:
-        labels[VK_PRIOR] = f"CC{int(snapshot.pgup_cc)}"
-    if snapshot.lctrl_cc is not None and not layout_keeps_daw_modifiers(snapshot.layout):
-        labels[VK_LCONTROL] = f"CC{int(snapshot.lctrl_cc)}"
-    pgdn_nav = snapshot.nav_pgdn_action
-    if pgdn_nav in ("pitch", "pitch_down"):
-        labels[VK_NEXT] = "bend ↓"
-    elif pgdn_nav == "pitch_up":
-        labels[VK_NEXT] = "bend ↑"
-    elif pgdn_nav in ("expression", "cc") and snapshot.pgdn_cc is not None:
-        labels[VK_NEXT] = f"CC{int(snapshot.pgdn_cc)}"
-    elif pgdn_nav in ("expression", "cc"):
-        pass
-    elif snapshot.pgdn_bend:
-        labels[VK_NEXT] = "bend"
     if snapshot.win_bend:
         labels[VK_LWIN] = "bend"
     if layout_keeps_daw_modifiers(snapshot.layout):
@@ -472,10 +372,6 @@ def modifier_labels(snapshot: OverlaySnapshot) -> dict[int, str]:
         if not snapshot.scale_fun_keys and snapshot.hall_velocity:
             labels[VK_F9] = f"{_MINUS}1"
             labels[VK_F10] = "+1"
-            if snapshot.f11_bend:
-                labels[VK_F11] = "bend"
-            if snapshot.f12_bend:
-                labels[VK_F12] = "bend"
             preset_vks = (VK_F7, VK_F8)
         else:
             preset_vks = (VK_F7, VK_F8, VK_F9, VK_F10, VK_F11, VK_F12)
@@ -483,19 +379,16 @@ def modifier_labels(snapshot: OverlaySnapshot) -> dict[int, str]:
             for index, vk in enumerate(preset_vks):
                 if index < len(snapshot.velocity_presets):
                     labels[vk] = str(int(snapshot.velocity_presets[index]))
-        if snapshot.arrow_mode == "cc":
-            lr = snapshot.arrow_lr_cc
-            ud = snapshot.arrow_ud_cc
-            if lr is not None:
-                labels[VK_LEFT] = f"CC{int(lr)}↓"
-                labels[VK_RIGHT] = f"CC{int(lr)}↑"
-            if ud is not None:
-                labels[VK_DOWN] = f"CC{int(ud)}↓"
-                labels[VK_UP] = f"CC{int(ud)}↑"
-        else:
-            labels[VK_LEFT] = "+2 oct"
-            labels[VK_UP] = "+oct"
-            labels[VK_DOWN] = f"{_MINUS}oct"
+        labels[VK_LEFT] = "+2 oct"
+        labels[VK_UP] = "+oct"
+        labels[VK_DOWN] = f"{_MINUS}oct"
+    if snapshot.key_remaps:
+        from key_remaps import parse_key_remap, remap_short_label
+
+        for vk, raw in snapshot.key_remaps:
+            remap = parse_key_remap(raw)
+            if remap is not None:
+                labels[int(vk)] = remap_short_label(remap)
     return labels
 
 
@@ -518,7 +411,7 @@ def scale_overlay_fills(snapshot: OverlaySnapshot) -> dict[int, str]:
         return {}
     from scale_rgb import overlay_scale_fills
 
-    return overlay_scale_fills(
+    fills = overlay_scale_fills(
         layout=snapshot.layout,
         root_note=snapshot.root_note,
         tonic_pc=snapshot.scale_tonic_pc,
@@ -528,6 +421,9 @@ def scale_overlay_fills(snapshot: OverlaySnapshot) -> dict[int, str]:
         bottom_rows_semitones=snapshot.bottom_rows_semitones,
         scale_fun_keys=snapshot.scale_fun_keys,
     )
+    for vk, _raw in snapshot.key_remaps:
+        fills.pop(int(vk), None)
+    return fills
 
 
 def status_text(snapshot: OverlaySnapshot) -> str:

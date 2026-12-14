@@ -21,8 +21,8 @@ class TravelCurve:
         dead = float(block.get("deadzone", 0.02))
         if dead < 0:
             dead = 0.0
-        if dead > 0.5:
-            dead = 0.5
+        if dead > 0.9:
+            dead = 0.9
         curve = str(block.get("curve", "linear")).strip().lower()
         if curve not in ("linear", "square"):
             curve = "linear"
