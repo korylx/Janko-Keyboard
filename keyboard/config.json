@@ -8,13 +8,13 @@
   "start_armed": true,
   "channel": 0,
   "dual_channel": true,
+  "mpe": true,
   "channel_high_rows": 1,
   "space_sustain_both": true,
   "mouse_cc_y": null,
   "mouse_pitch_bend": false,
   "mouse_sensitivity": 0.4,
   "mouse_pitch_sensitivity": 24.0,
-  "mouse_wheel_cc": 1,
   "mouse_wheel_cc": null,
   "mouse_wheel_sensitivity": 32,
   "mouse_wheel_pitch": false,
@@ -45,13 +45,15 @@
   },
   "hall_effect": {
     "enabled": true,
+    "input_mode": "feature",
+    "input_mrwode": "auto",
     "board_id": 3123,
     "vid": 12625,
     "pid": 20521,
     "rest_raw": 12,
-    "release_raw": 8,
+    "release_raw": 20,
     "release_confirm_ms": 20,
-    "actuation_raw": 216,
+    "actuation_raw": 77,
     "raw_note_on": true,
     "strike_window_ms": 12,
     "speed_raw_per_ms_full": 67,
@@ -70,35 +72,35 @@
         "enabled": true,
         "midi_soft": 15,
         "midi_hard": 127,
-        "signal_soft": 5.362,
-        "signal_hard": 212.942,
+        "signal_soft": 3.613,
+        "signal_hard": 263.001,
         "knots": [
           {
-            "signal": 5.362,
+            "signal": 3.613,
             "midi": 15
           },
           {
-            "signal": 14.534,
-            "midi": 63
+            "signal": 14.161,
+            "midi": 36
           },
           {
-            "signal": 22.278,
-            "midi": 76
+            "signal": 15.576,
+            "midi": 55
           },
           {
-            "signal": 32.496,
-            "midi": 87
+            "signal": 30.589,
+            "midi": 75
           },
           {
-            "signal": 59.943,
-            "midi": 97
+            "signal": 76.658,
+            "midi": 91
           },
           {
-            "signal": 183.784,
-            "midi": 97
+            "signal": 121.158,
+            "midi": 108
           },
           {
-            "signal": 212.942,
+            "signal": 263.001,
             "midi": 127
           }
         ]
@@ -108,11 +110,12 @@
   },
   "aftertouch": {
     "enabled": true,
+    "channel_at": false,
     "min_change": 2,
     "deadzone": 0.5,
     "deadzone_raw": null,
     "start_pct": 0,
-    "end_pct": 90
+    "end_pct": 100
   },
   "scale_fun_keys": true,
   "space_pedal": {

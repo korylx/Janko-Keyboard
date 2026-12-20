@@ -186,12 +186,14 @@ class OverlaySnapshot:
     settings_midi_port: str = ""
     settings_midi_channel: int = 0
     settings_dual_channel: bool = True
+    settings_mpe: bool = False
     settings_channel_high_rows: int = 1
     settings_space_sustain_both: bool = True
     settings_actuation_raw: int = 150
     settings_hall_scale_max: int = 800
     settings_stroke_max_ms: int = 200
     settings_aftertouch_enabled: bool = True
+    settings_channel_at: bool = False
     settings_aftertouch_deadzone: float = 0.4
     settings_aftertouch_start_pct: int = 0
     settings_aftertouch_end_pct: int = 100

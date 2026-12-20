@@ -61,11 +61,13 @@ class SettingsWindow:
         self._chord_ch_var: Any = None
         self._high_ch_var: Any = None
         self._dual_ch_var: Any = None
+        self._mpe_var: Any = None
         self._space_both_var: Any = None
         self._actuation_var: Any = None
         self._hall_scale_max: int = 800
         self._stroke_max_var: Any = None
         self._at_enabled_var: Any = None
+        self._channel_at_var: Any = None
         self._at_dz_var: Any = None
         self._at_start_var: Any = None
         self._at_end_var: Any = None
@@ -330,6 +332,20 @@ class SettingsWindow:
         )
         both_chk.pack(side="left", padx=(10, 4))
         _no_takefocus(both_chk)
+        mpe_var = tk.IntVar(value=0)
+        self._mpe_var = mpe_var
+        mpe_chk = tk.Checkbutton(
+            ch_row,
+            text="MPE (ch 2–16)",
+            variable=mpe_var,
+            bg=_BG,
+            fg=_STATUS_FG,
+            selectcolor=_KEY,
+            activebackground=_BG,
+            command=lambda: on_mpe(),
+        )
+        mpe_chk.pack(side="left", padx=(10, 4))
+        _no_takefocus(mpe_chk)
 
         def on_port(_event: object = None) -> None:
             if self.syncing["v"]:
@@ -361,6 +377,11 @@ class SettingsWindow:
             if self.syncing["v"]:
                 return
             self._controller.set_space_sustain_both(bool(space_both_var.get()))
+
+        def on_mpe() -> None:
+            if self.syncing["v"]:
+                return
+            self._controller.set_mpe_enabled(bool(mpe_var.get()))
 
         port_box.bind("<<ComboboxSelected>>", on_port)
         port_box.bind("<FocusOut>", on_port)
@@ -457,6 +478,23 @@ class SettingsWindow:
             fg=_STATUS_FG,
             selectcolor=_KEY,
         ).pack(side="left", padx=4)
+        channel_at_var = tk.IntVar(value=0)
+        self._channel_at_var = channel_at_var
+
+        def on_channel_at() -> None:
+            if self.syncing["v"]:
+                return
+            self._controller.set_channel_at_enabled(bool(channel_at_var.get()))
+
+        tk.Checkbutton(
+            expr_row,
+            text="Channel AT",
+            variable=channel_at_var,
+            command=on_channel_at,
+            bg=_BG,
+            fg=_STATUS_FG,
+            selectcolor=_KEY,
+        ).pack(side="left", padx=(6, 4))
         tk.Label(expr_row, text="AT deadzone", bg=_BG, fg=_STATUS_FG).pack(
             side="left", padx=(12, 2)
         )
@@ -1366,6 +1404,10 @@ class SettingsWindow:
                 want_both = 1 if snap.settings_space_sustain_both else 0
                 if int(self._space_both_var.get()) != want_both:
                     self._space_both_var.set(want_both)
+            if self._mpe_var is not None:
+                want_mpe = 1 if snap.settings_mpe else 0
+                if int(self._mpe_var.get()) != want_mpe:
+                    self._mpe_var.set(want_mpe)
             if self._topmost_var is not None:
                 want_topmost = 1 if snap.settings_overlay_always_on_top else 0
                 if int(self._topmost_var.get()) != want_topmost:
@@ -1382,6 +1424,10 @@ class SettingsWindow:
                 want_at = 1 if snap.settings_aftertouch_enabled else 0
                 if int(self._at_enabled_var.get()) != want_at:
                     self._at_enabled_var.set(want_at)
+            if self._channel_at_var is not None:
+                want_cat = 1 if snap.settings_channel_at else 0
+                if int(self._channel_at_var.get()) != want_cat:
+                    self._channel_at_var.set(want_cat)
             if self._at_dz_var is not None and focused is not self._at_dz_spin:
                 want_dz = f"{snap.settings_aftertouch_deadzone:.2f}"
                 if self._at_dz_var.get() != want_dz:

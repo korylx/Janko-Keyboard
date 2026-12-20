@@ -138,14 +138,17 @@ class AttackSharkAnalogReader:
         fac = factory if factory is not None else FACTORY_3123
         self._factory = fac
         self._vk_to_slot: dict[int, int] = {}
+        self._slot_to_vk: dict[int, int] = {}
         for slot, usage in enumerate(fac):
             if not usage:
                 continue
             vk = hid_usage_to_vk(usage)
             if vk is not None:
                 self._vk_to_slot[vk] = slot
+                self._slot_to_vk[slot] = vk
         self._travel_by_vk: dict[int, float] = {}
         self._latest_raw = [0] * 128
+        self._stream_latest = [0] * 128
         self._motion_t0: list[float] = [0.0] * 128
         self._motion_peak_raw = [0] * 128
         self._stroke_peak_raw = [0] * 128
@@ -285,7 +288,7 @@ class AttackSharkAnalogReader:
     def _travel_scale(self) -> int:
         with self._stats_lock:
             mr = int(self._stats["max_raw"])
-        observed = max(mr + 40, 256)
+        observed = max(mr, 256)
         if self.travel_max_raw <= 0 or self.travel_max_raw > observed * 2:
             return observed
         return max(observed, self.travel_max_raw)
@@ -381,35 +384,41 @@ class AttackSharkAnalogReader:
                     break
         return out
 
-    def _append_raw_history(self, latest: list[int], now: float) -> None:
+    def _update_slot_motion_and_history(self, slot: int, raw: int, now: float) -> None:
         max_len = 48
-        for slot in range(128):
-            raw = latest[slot]
-            hist = self._raw_history[slot]
-            if hist and hist[-1][1] == raw and (now - hist[-1][0]) < 0.0005:
-                continue
+        hist = self._raw_history[slot]
+        if not (hist and hist[-1][1] == raw and (now - hist[-1][0]) < 0.0005):
             hist.append((now, raw))
             if len(hist) > max_len:
                 del hist[: len(hist) - max_len]
-            if slot in self._key_down_slots and raw > self._stroke_peak_raw[slot]:
-                self._stroke_peak_raw[slot] = raw
-
-    def _update_motion_tracking(self, latest: list[int], now: float) -> None:
+        if slot in self._key_down_slots and raw > self._stroke_peak_raw[slot]:
+            self._stroke_peak_raw[slot] = raw
+        if raw > self._slot_peak_raw[slot]:
+            self._slot_peak_raw[slot] = raw
         rest = self._motion_rest_raw
         release = self._release_raw
-        for slot in range(128):
-            raw = latest[slot]
-            if raw <= release and slot not in self._key_down_slots:
-                self._motion_t0[slot] = 0.0
-                self._motion_peak_raw[slot] = 0
-            elif raw <= rest and slot not in self._key_down_slots:
-                self._motion_t0[slot] = 0.0
-                self._motion_peak_raw[slot] = 0
-            elif self._motion_t0[slot] <= 0.0 and raw > rest:
-                self._motion_t0[slot] = now
-                self._motion_peak_raw[slot] = raw
-            elif raw > self._motion_peak_raw[slot]:
-                self._motion_peak_raw[slot] = raw
+        if raw <= release and slot not in self._key_down_slots:
+            self._motion_t0[slot] = 0.0
+            self._motion_peak_raw[slot] = 0
+        elif raw <= rest and slot not in self._key_down_slots:
+            self._motion_t0[slot] = 0.0
+            self._motion_peak_raw[slot] = 0
+        elif self._motion_t0[slot] <= 0.0 and raw > rest:
+            self._motion_t0[slot] = now
+            self._motion_peak_raw[slot] = raw
+        elif raw > self._motion_peak_raw[slot]:
+            self._motion_peak_raw[slot] = raw
+
+    def _publish_stream_slot(self, slot: int, raw: int, now: float) -> None:
+        scale_max = self._travel_scale()
+        vk = self._slot_to_vk.get(slot)
+        travel = raw_to_travel(raw, scale_max) if vk is not None else 0.0
+        with self._state_lock:
+            self._stream_latest[slot] = raw
+            self._latest_raw[slot] = raw
+            if vk is not None:
+                self._travel_by_vk[vk] = travel
+            self._update_slot_motion_and_history(slot, raw, now)
 
     def stats_snapshot(self) -> dict[str, int]:
         with self._stats_lock:
@@ -452,10 +461,7 @@ class AttackSharkAnalogReader:
             by_vk[vk] = raw_to_travel(latest[slot], scale_max)
         with self._state_lock:
             for slot in range(128):
-                if latest[slot] > self._slot_peak_raw[slot]:
-                    self._slot_peak_raw[slot] = latest[slot]
-            self._append_raw_history(latest, now)
-            self._update_motion_tracking(latest, now)
+                self._update_slot_motion_and_history(slot, latest[slot], now)
             self._latest_raw = list(latest)
             self._travel_by_vk = by_vk
 
@@ -464,7 +470,9 @@ class AttackSharkAnalogReader:
         self._ready = True
         cycle = 0
         previous_page: int | None = None
-        latest = [0] * 128
+        latest = self._stream_latest
+        for i in range(128):
+            latest[i] = 0
         delay = self.exchange_delay_ms
         while not self._stop.is_set():
             if self._flash_pause.is_set():
@@ -555,8 +563,65 @@ class AttackSharkAnalogReader:
             return False
         self._input_backend = "stream"
         self._ready = True
-        latest = [0] * 128
+        latest = self._stream_latest
+        for i in range(128):
+            latest[i] = 0
         log_last = 0.0
+        reconcile_stop = threading.Event()
+
+        def _reconcile_stream() -> None:
+            fails = 0
+            prev_page: int | None = None
+            while not reconcile_stop.is_set() and not self._stop.is_set():
+                if self._flash_pause.is_set():
+                    time.sleep(0.02)
+                    continue
+                with self._state_lock:
+                    active_pages = {
+                        s // 32
+                        for s, r in enumerate(self._latest_raw)
+                        if r > self._release_raw and s in self._slot_to_vk
+                    }
+                if not active_pages:
+                    time.sleep(0.015)
+                    continue
+                for page in sorted(active_pages):
+                    if reconcile_stop.is_set() or self._stop.is_set():
+                        break
+                    reply = bytearray(REPORT_LEN)
+                    with self._vendor_io_lock:
+                        if prev_page is not None and page != prev_page:
+                            discard = bytearray(REPORT_LEN)
+                            _exchange(control, 0xE5, page, discard, self.exchange_delay_ms)
+                        ok_ex = _exchange(control, 0xE5, page, reply, self.exchange_delay_ms)
+                    prev_page = page
+                    if not ok_ex:
+                        fails += 1
+                        if fails >= 5:
+                            return
+                        time.sleep(0.05)
+                        continue
+                    fails = 0
+                    values = decode_page(reply)
+                    if values is None:
+                        continue
+                    now_r = time.monotonic()
+                    base = page * 32
+                    for i, val in enumerate(values):
+                        sl = base + i
+                        if sl >= 128:
+                            break
+                        if val <= self._release_raw:
+                            with self._state_lock:
+                                cur = self._latest_raw[sl]
+                            if cur > self._release_raw:
+                                self._publish_stream_slot(sl, val, now_r)
+                time.sleep(0.01)
+
+        reconcile_thread = threading.Thread(
+            target=_reconcile_stream, name="attackshark-reconcile", daemon=True
+        )
+        reconcile_thread.start()
         try:
             while not self._stop.is_set():
                 chunk, ok = _read_stream_report(input_h, timeout_ms=1000)
@@ -572,15 +637,14 @@ class AttackSharkAnalogReader:
                         self._stats["stream_bad"] += 1
                     continue
                 slot, raw = parsed
+                now = time.monotonic()
                 if slot < 128:
-                    latest[slot] = raw
                     with self._stats_lock:
                         self._stats["stream_ok"] += 1
                         self._stats["cycles"] += 1
                         if raw > self._stats["max_raw"]:
                             self._stats["max_raw"] = raw
-                now = time.monotonic()
-                self._publish_travel(latest, now)
+                    self._publish_stream_slot(slot, raw, now)
                 if self._log:
                     if now - log_last >= 1.0:
                         log_last = now
@@ -594,6 +658,8 @@ class AttackSharkAnalogReader:
                             flush=True,
                         )
         finally:
+            reconcile_stop.set()
+            reconcile_thread.join(timeout=1.0)
             _set_feature_report(control, stream_disable_request())
             _close_handle(input_h)
             self._close_handle()

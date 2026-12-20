@@ -404,3 +404,57 @@ class OverlaySnapshotHighlightTests(unittest.TestCase):
             # Must NOT note_off or retrigger note_on on the same keypress
             self.assertEqual(midi.note_off.call_count, 0)
             self.assertEqual(midi.note_on.call_count, 1)
+
+    def test_scaled_hysteresis_release_handles_rest_noise_and_fast_tap(self) -> None:
+        proc = MagicMock()
+        analog = MagicMock()
+        analog.ready = True
+        analog.travel_scale_max.return_value = 1000
+        analog.strike_features_for_vk.return_value = MagicMock(
+            delta_raw=80.0, window_ms=10.0, speed_raw_per_ms=8.0, raw_peak=200, log_suffix=lambda: ""
+        )
+        with (
+            patch("hook.user32", MagicMock()),
+            patch("hook.LowLevelKeyboardProc", proc),
+            patch("hook.LowLevelMouseProc", proc),
+        ):
+            from hook import KeyboardController
+            from keymap import VK_Z
+
+            midi = MagicMock()
+            midi.channel = 0
+            ctl = KeyboardController(
+                midi,
+                root_note=48,
+                velocities={"default": 80},
+                layout="extended_janko",
+                hall_effect={
+                    "enabled": True,
+                    "rest_raw": 12,
+                    "release_raw": 8,
+                    "release_confirm_ms": 0,
+                    "actuation_raw": 77,
+                },
+                hall_analog=analog,
+            )
+            ctl.enabled = True
+            self.assertEqual(ctl._effective_release_raw(), 28)
+            # Rest noise at 14 (> 8, <= 28) still rearms and triggers cleanly
+            analog.read_travel_detail.side_effect = lambda vk: (0.014, 14, 1)
+            ctl._poll_hall_raw_notes()
+            analog.read_travel_detail.side_effect = (
+                lambda vk: (0.15, 150, 1) if vk == VK_Z else (0.014, 14, 1)
+            )
+            ctl._poll_hall_raw_notes()
+            self.assertEqual(midi.note_on.call_count, 1)
+            # Quick tap: Windows key_up arrives at raw=50 (< 77, > 38) -> releases immediately, does not rearm yet
+            analog.read_travel_detail.side_effect = (
+                lambda vk: (0.05, 50, 1) if vk == VK_Z else (0.014, 14, 1)
+            )
+            ctl._handle_key(VK_Z, 0, True)
+            self.assertEqual(midi.note_off.call_count, 1)
+            self.assertNotIn((0, VK_Z), ctl._hall_rearmed)
+            # Watchdog at raw=14 rearms cleanly for next strike
+            analog.read_travel_detail.side_effect = lambda vk: (0.014, 14, 1)
+            ctl._poll_hall_raw_notes()
+            self.assertIn((0, VK_Z), ctl._hall_rearmed)

@@ -8,11 +8,11 @@ from typing import Any
 SETTINGS_DEFAULTS: dict[str, dict[str, Any]] = {
     "MIDI": {
         "port": "loopMIDI Port", "channel": 0, "dual_channel": True,
-        "high_rows": 1, "space_both": True,
+        "high_rows": 1, "space_both": True, "mpe": False,
     },
     "Window": {"always_on_top": True, "start_armed": True, "sharps_as_flats": True},
     "Expression": {
-        "aftertouch": True, "deadzone": 0.4, "at_start_pct": 0, "at_end_pct": 100,
+        "aftertouch": True, "channel_at": False, "deadzone": 0.4, "at_start_pct": 0, "at_end_pct": 100,
         "space_enabled": True, "space_invert": False,
     },
     "Layout": {"high_octave": 0, "low_octave": 0},
@@ -46,12 +46,14 @@ def apply_settings_reset(controller: Any, panel: str | None = None) -> tuple[str
             controller.set_dual_channel(d["dual_channel"])
             controller.set_channel_high_rows(d["high_rows"])
             controller.set_space_sustain_both(d["space_both"])
+            controller.set_mpe_enabled(d["mpe"])
         elif name == "Window":
             controller.set_overlay_always_on_top(d["always_on_top"])
             controller.set_start_armed_pref(d["start_armed"])
             controller.set_sharps_as_flats(d["sharps_as_flats"])
         elif name == "Expression":
             controller.set_aftertouch_enabled(d["aftertouch"])
+            controller.set_channel_at_enabled(d["channel_at"])
             controller.set_aftertouch_deadzone(d["deadzone"])
             controller.set_aftertouch_start_pct(d["at_start_pct"])
             controller.set_aftertouch_end_pct(d["at_end_pct"])

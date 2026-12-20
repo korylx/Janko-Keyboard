@@ -24,6 +24,7 @@ APP_MODULES: tuple[str, ...] = (
     "scale_fun_keys",
     "hid_usage_vk",
     "hall_poll_model",
+    "hall_expression",
     "hall_calibration_ctl",
     "aftertouch_channel",
     "strike_velocity",

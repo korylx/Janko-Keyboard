@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import ctypes
 import sys
 import threading
@@ -12,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Literal
 
-from aftertouch_channel import last_held_key_in_order
+from aftertouch_channel import MpeChannelAllocator, last_held_key_in_order
 from key_remaps import (
     KeyRemap,
     default_key_remaps,
@@ -42,17 +43,21 @@ from scale_fun_keys import (
 )
 from travel_curve import TravelCurve, cc127_from_raw_range, pitch_bend_from_raw_range
 from hall_calibration_ctl import StrikeCalibrationController
+from hall_expression import (
+    _HallCcBinding,
+    _HallPitchBinding,
+    compute_cc_for_binding,
+    compute_pitch_for_binding,
+    hall_binding_release,
+    hall_binding_set_down,
+    hall_cc_binding_from_config,
+    hall_cc_value,
+)
 from strike_calibration import MIN_SWEEP_SAMPLES, StrikeCalibration
 from strike_estimators import StrikeFeatures
 from strike_velocity import HallStrikeConfig
 from velocity_sample import VelocityModel
-from mouse_cc import (
-    PITCH_CENTER,
-    PITCH_MAX,
-    apply_delta,
-    cc_int,
-    wheel_notches,
-)
+from mouse_cc import PITCH_CENTER, PITCH_MAX
 
 from hook_modifiers import (
     FLUSH_MODIFIER_VKS,
@@ -63,8 +68,6 @@ from hook_modifiers import (
     LLKHF_EXTENDED,
     LLKHF_INJECTED,
     LLKHF_UP,
-    MSLLHOOKSTRUCT,
-    POINT,
     RESTORE_EXTRA_VKS,
     VK_BACK,
     VK_CAPITAL,
@@ -95,19 +98,10 @@ from hook_modifiers import (
     VK_TAB,
     VK_UP,
     WH_KEYBOARD_LL,
-    WH_MOUSE_LL,
     WM_KEYDOWN,
     WM_KEYUP,
-    WM_MBUTTONDBLCLK,
-    WM_MBUTTONDOWN,
-    WM_MBUTTONUP,
     WM_SYSKEYDOWN,
     WM_SYSKEYUP,
-    WM_XBUTTONDBLCLK,
-    WM_XBUTTONDOWN,
-    WM_XBUTTONUP,
-    XBUTTON1,
-    XBUTTON2,
     _MODIFIER_LR,
     _OS_EXTENDED_VKS,
     canonical_modifier_vk,
@@ -192,39 +186,6 @@ class _AftertouchStroke:
     press_ceiling: int = 0
 
 
-@dataclass
-class _HallCcBinding:
-    vk: int
-    cc_num: int
-    channel: int | None
-    curve: TravelCurve
-    raw_min: int
-    deadzone_raw: int = 0
-    debug: bool = False
-    down: bool = False
-    last_value: int = -1
-    stroke_peak: int = 0
-    press_ceiling: int = 0
-    invert: bool = False
-
-
-@dataclass
-class _HallPitchBinding:
-    vk: int
-    channel: int | None
-    curve: TravelCurve
-    raw_min: int
-    deadzone_raw: int = 0
-    semitones: float = 2.0
-    direction: int = 1
-    fixed_bend: bool = False
-    debug: bool = False
-    down: bool = False
-    last_pitch: int = -1
-    stroke_peak: int = 0
-    press_ceiling: int = 0
-
-
 class KeyboardController:
     def __init__(
         self,
@@ -235,20 +196,10 @@ class KeyboardController:
         debug: bool = False,
         layout: str = "extended_janko",
         true_janko: bool = False,
-        mouse_cc_y: int | None = None,
-        mouse_pitch_bend: bool = False,
-        mouse_sensitivity: float = 0.4,
-        mouse_pitch_sensitivity: float = 24.0,
-        mouse_wheel_cc: int | None = None,
-        mouse_wheel_sensitivity: float = 8.0,
-        mouse_wheel_pitch: bool = False,
-        mouse_wheel_pitch_sensitivity: float = 512.0,
-        mouse_wheel_pitch_snap_ms: int = 120,
-        mouse_xbutton_low_rows: int = 5,
-        mouse_xbutton_high_rows: int = 4,
         dual_channel: bool = False,
         channel_high_rows: int = 1,
         space_sustain_both: bool = True,
+        mpe: bool = False,
         hall_analog: Any | None = None,
         hall_effect: dict | None = None,
         aftertouch: dict | None = None,
@@ -323,6 +274,7 @@ class KeyboardController:
         self._hall_rearmed: set[tuple[int, int]] = set()
         at = dict(aftertouch or {})
         self._aftertouch_enabled = bool(at.get("enabled", True))
+        self._channel_at_enabled = bool(at.get("channel_at", False))
         self._aftertouch_min_change = max(1, int(at.get("min_change", 2)))
         at_raw_min = at.get("raw_min")
         self._aftertouch_raw_min = (
@@ -381,23 +333,8 @@ class KeyboardController:
         self._last_channel_aftertouch: dict[int, int] = {}
         self.on_status = on_status or (lambda _msg: None)
         self.debug = debug
-        self.mouse_cc_y = int(mouse_cc_y) if mouse_cc_y is not None else None
-        self.mouse_pitch_bend = bool(mouse_pitch_bend)
-        self.mouse_sensitivity = float(mouse_sensitivity)
-        self.mouse_pitch_sensitivity = float(mouse_pitch_sensitivity)
-        self.mouse_wheel_cc = int(mouse_wheel_cc) if mouse_wheel_cc is not None else None
-        self.mouse_wheel_sensitivity = float(mouse_wheel_sensitivity)
-        self.mouse_wheel_pitch = bool(mouse_wheel_pitch)
-        self.mouse_wheel_pitch_sensitivity = float(mouse_wheel_pitch_sensitivity)
-        self.mouse_wheel_pitch_snap_ms = max(0, int(mouse_wheel_pitch_snap_ms))
-        self._cc_y = 0.0
         self._pitch = float(PITCH_CENTER)
-        self._wheel_cc = 0.0
-        self._last_cc_y = 0
         self._last_pitch = PITCH_CENTER
-        self._last_wheel_cc = 0
-        self._mmb = False
-        self._wheel_snap_at: float | None = None
 
         self.enabled = bool(start_armed)
         self._gui_raw_keyboard = bool(gui_raw_keyboard)
@@ -427,17 +364,19 @@ class KeyboardController:
         self._pedal_high = False
         self._sustained: dict[tuple[int, int], int] = {}
         self._space_sustain_engaged = False
-        self._xbtn_low = int(mouse_xbutton_low_rows)
-        self._xbtn_high = int(mouse_xbutton_high_rows)
         self.dual_channel = bool(dual_channel)
         if not 0 <= channel_high_rows <= 15:
             raise ValueError("channel_high_rows must be 0-15")
         self.channel_high_rows = int(channel_high_rows)
         self.space_sustain_both = bool(space_sustain_both)
+        self.mpe = bool(mpe)
+        self._mpe = MpeChannelAllocator()
+        self._sync_midi_channel_list()
         self._raw = None
         self._last_toggle = 0.0
         # RLock: _low_level holds this across _handle_key (F9/F10 call nudge_transpose).
         self._lock = threading.RLock()
+        self._config_io_lock = threading.Lock()
         self.overlay_visible = bool(overlay_visible)
         self._overlay_down: set[int] = set()
         sl = dict(scale_light or {})
@@ -455,91 +394,11 @@ class KeyboardController:
         self._scale_light_worker = None
 
         self._hook = None
-        self._mouse_hook = None
         self._proc = LowLevelKeyboardProc(self._low_level)
-        self._mouse_proc = LowLevelMouseProc(self._low_level_mouse)
         self._installed = False
 
     def _scale_fun_keys_active(self) -> bool:
         return self.enabled and self._scale_fun_keys
-
-    def on_mouse_delta(self, dx: int, dy: int) -> None:
-        with self._lock:
-            if not self.enabled:
-                return
-            if self.mouse_pitch_bend and dx:
-                self._pitch = apply_delta(
-                    self._pitch,
-                    dx,
-                    self.mouse_pitch_sensitivity,
-                    lo=0.0,
-                    hi=float(PITCH_MAX),
-                )
-                if self._emit_pitch() and self.debug:
-                    self.on_status(f"  mouse LR    pitch={self._last_pitch}")
-            if self.mouse_cc_y is not None and dy:
-                self._cc_y = apply_delta(self._cc_y, -dy, self.mouse_sensitivity)
-                up = cc_int(self._cc_y)
-                if up != self._last_cc_y:
-                    self.midi.control_change(self.mouse_cc_y, up, self._lead_channel())
-                    self._last_cc_y = up
-                    if self.debug:
-                        self.on_status(f"  mouse up    CC{self.mouse_cc_y}={up}")
-
-    def on_mouse_wheel(self, wheel_delta: int) -> None:
-        with self._lock:
-            if not self.enabled:
-                return
-            notches = wheel_notches(wheel_delta)
-            if self.mouse_wheel_pitch:
-                self._pitch = apply_delta(
-                    self._pitch,
-                    notches,
-                    self.mouse_wheel_pitch_sensitivity,
-                    lo=0.0,
-                    hi=float(PITCH_MAX),
-                )
-                if self._emit_pitch() and self.debug:
-                    self.on_status(f"  wheel       pitch={self._last_pitch}")
-                if self._mmb:
-                    self._wheel_snap_at = None
-                else:
-                    self._wheel_snap_at = (
-                        time.perf_counter() + self.mouse_wheel_pitch_snap_ms / 1000.0
-                    )
-                return
-            if self.mouse_wheel_cc is None:
-                return
-            self._wheel_cc = apply_delta(
-                self._wheel_cc,
-                notches,
-                self.mouse_wheel_sensitivity,
-            )
-            value = cc_int(self._wheel_cc)
-            if value != self._last_wheel_cc:
-                self.midi.control_change(
-                    self.mouse_wheel_cc, value, self._lead_channel()
-                )
-                self._last_wheel_cc = value
-                if self.debug:
-                    self.on_status(f"  wheel       CC{self.mouse_wheel_cc}={value}")
-
-    def _emit_pitch(self) -> bool:
-        pitch = cc_int(self._pitch, 0, PITCH_MAX)
-        if pitch == self._last_pitch:
-            return False
-        self.midi.pitch_bend(pitch, self._lead_channel())
-        self._last_pitch = pitch
-        return True
-
-    def _snap_pitch(self) -> None:
-        self._wheel_snap_at = None
-        self._pitch = float(PITCH_CENTER)
-        if self._emit_pitch() and self.debug:
-            self.on_status("  wheel       pitch=center")
-
-    def wheel_snap_wait_ms(self) -> int | None:
-        return self._wheel_snap_wait_ms()
 
     def hall_poll_wait_ms(self) -> int | None:
         """Wake the message loop often enough for raw note-on/off (no added sleep)."""
@@ -548,29 +407,7 @@ class KeyboardController:
         return 1
 
     def message_loop_wait_ms(self) -> int | None:
-        snap = self._wheel_snap_wait_ms()
-        hall = self.hall_poll_wait_ms()
-        if hall is None:
-            return snap
-        if snap is None:
-            return hall
-        return min(snap, hall)
-
-    def _wheel_snap_wait_ms(self) -> int | None:
-        if self._wheel_snap_at is None:
-            return None
-        remaining = self._wheel_snap_at - time.perf_counter()
-        if remaining <= 0:
-            return 0
-        return max(1, int(remaining * 1000.0))
-
-    def poll_wheel_snap(self) -> None:
-        with self._lock:
-            if self._wheel_snap_at is None or self._mmb:
-                return
-            if time.perf_counter() < self._wheel_snap_at:
-                return
-            self._snap_pitch()
+        return self.hall_poll_wait_ms()
 
     def _hold_delta(self, left: bool, right: bool) -> int:
         return VelocityModel.hold_delta_from_modifiers(
@@ -596,7 +433,10 @@ class KeyboardController:
         stroke_peak = max(0, int(raw))
         scale = self._hall_analog.travel_scale_max()
         effective_floor = self._aftertouch_raw_min + self._aftertouch_deadzone_raw
-        press_ceiling = max(scale, stroke_peak, effective_floor + 200)
+        if self.mpe:
+            press_ceiling = max(scale - 20, effective_floor + 200)
+        else:
+            press_ceiling = max(scale, stroke_peak, effective_floor + 200)
         self._aftertouch_stroke[key] = _AftertouchStroke(
             stroke_peak=stroke_peak,
             press_ceiling=press_ceiling,
@@ -611,11 +451,14 @@ class KeyboardController:
         stroke.stroke_peak = max(stroke.stroke_peak, int(raw))
         if raw <= self._hall_release_raw or raw <= effective_floor:
             return 0
-        raw_max = max(
-            stroke.press_ceiling,
-            stroke.stroke_peak,
-            effective_floor + 1,
-        )
+        if self.mpe:
+            raw_max = max(stroke.press_ceiling, effective_floor + 1)
+        else:
+            raw_max = max(
+                stroke.press_ceiling,
+                stroke.stroke_peak,
+                effective_floor + 1,
+            )
         base = cc127_from_raw_range(
             raw,
             raw_min,
@@ -710,13 +553,16 @@ class KeyboardController:
                 self._lower_row_octave_offset = int(ov["lower_row_octave_offset"])
 
     def _persist_config(self) -> None:
-        if self._config_ref is None or self._config_path is None:
-            return
+        with self._lock:
+            if self._config_ref is None or self._config_path is None:
+                return
+            snapshot = copy.deepcopy(self._config_ref)
+            path = Path(self._config_path)
         try:
             from config_io import save_config
-            from pathlib import Path
 
-            save_config(Path(self._config_path), self._config_ref)
+            with self._config_io_lock:
+                save_config(path, snapshot)
         except OSError:
             pass
 
@@ -840,6 +686,14 @@ class KeyboardController:
             at["enabled"] = bool(enabled)
             self._persist_config()
 
+    def set_channel_at_enabled(self, enabled: bool) -> None:
+        with self._lock:
+            self._channel_at_enabled = bool(enabled)
+        if self._config_ref is not None:
+            at = self._config_ref.setdefault("aftertouch", {})
+            at["channel_at"] = bool(enabled)
+            self._persist_config()
+
     def set_aftertouch_deadzone(self, deadzone: float) -> None:
         dz = max(0.0, min(0.9, float(deadzone)))
         vel_block = dict(self._hall_vel_block)
@@ -894,16 +748,10 @@ class KeyboardController:
             self._last_aftertouch.pop(key, None)
             self._aftertouch_stroke.pop(key, None)
             self._aftertouch_note_released(key[1], key[0])
-            try:
-                self.midi.note_off(note, channel=self._channel_for_vk(key[1], key[0]))
-            except RuntimeError:
-                pass
+            self._note_off_key(key, note, ignore_runtime_error=True)
         for key in [k for k in self._sustained if k[1] == vk]:
             note = self._sustained.pop(key)
-            try:
-                self.midi.note_off(note, channel=self._channel_for_vk(key[1], key[0]))
-            except RuntimeError:
-                pass
+            self._note_off_key(key, note, ignore_runtime_error=True)
         if self._hall_analog is not None:
             self._hall_analog.set_key_pressed(vk, False)
         if vk in self._remap_cc_by_vk:
@@ -1009,30 +857,18 @@ class KeyboardController:
             return False
         if remap.action == "off":
             return True
+        if is_up:
+            self._remapped_down_vks.discard(vk)
+        else:
+            self._remapped_down_vks.add(vk)
         if remap.action == "octave_shift":
-            if is_up:
-                self._remapped_down_vks.discard(vk)
-            else:
-                self._remapped_down_vks.add(vk)
             return True
         if remap.action == "sustain":
             if remap.sustain_mode == "analog" and self._hall_reader_ready() and vk in self._remap_cc_by_vk:
-                if is_up:
-                    self._remapped_down_vks.discard(vk)
-                else:
-                    self._remapped_down_vks.add(vk)
                 return self._handle_hall_cc(vk, is_up)
-            if is_up:
-                self._remapped_down_vks.discard(vk)
-            else:
-                self._remapped_down_vks.add(vk)
             self._sync_remap_sustain()
             return True
         if remap.action == "cc":
-            if is_up:
-                self._remapped_down_vks.discard(vk)
-            else:
-                self._remapped_down_vks.add(vk)
             if self._hall_reader_ready() and vk in self._remap_cc_by_vk:
                 return self._handle_hall_cc(vk, is_up)
             b = self._remap_cc_by_vk.get(vk)
@@ -1040,10 +876,6 @@ class KeyboardController:
                 self._send_hall_cc_value(b, 0 if is_up else 127)
             return True
         if remap.action == "pitch_bend":
-            if is_up:
-                self._remapped_down_vks.discard(vk)
-            else:
-                self._remapped_down_vks.add(vk)
             if self._hall_reader_ready() and vk in self._remap_pitch_by_vk:
                 return self._handle_hall_pitch(vk, is_up)
             bp = self._remap_pitch_by_vk.get(vk)
@@ -1052,8 +884,6 @@ class KeyboardController:
                 if is_up:
                     self._send_hall_pitch_center(bp)
                 else:
-                    from mouse_cc import PITCH_MAX
-
                     pitch = 0 if bp.direction < 0 else PITCH_MAX
                     self._pitch = float(pitch)
                     self.midi.pitch_bend(pitch, ch)
@@ -1118,10 +948,24 @@ class KeyboardController:
             self._persist_config()
 
     def _sync_midi_channel_list(self) -> None:
+        if self.mpe:
+            self.midi.channels = list(range(16))
+            return
         chans = [int(self.midi.channel)]
         if self.dual_channel and self.channel_high_rows not in chans:
             chans.append(int(self.channel_high_rows))
         self.midi.channels = chans
+
+    def set_mpe_enabled(self, enabled: bool) -> None:
+        val = bool(enabled)
+        with self._lock:
+            if self.mpe != val:
+                self._silence()
+                self.mpe = val
+                self._sync_midi_channel_list()
+        if self._config_ref is not None:
+            self._config_ref["mpe"] = val
+            self._persist_config()
 
     def set_midi_channel(self, channel: int) -> None:
         ch = max(0, min(15, int(channel)))
@@ -1196,6 +1040,8 @@ class KeyboardController:
         )
 
     def poll_hall(self) -> None:
+        if not self._hall_reader_ready():
+            return
         with self._lock:
             self._poll_hall_locked()
 
@@ -1231,11 +1077,14 @@ class KeyboardController:
                 pressures[key] = pressure
                 last = self._last_aftertouch.get(key, -1)
                 if abs(pressure - last) >= self._aftertouch_min_change:
-                    self.midi.poly_aftertouch(
-                        note, pressure, self._channel_for_vk(vk, device)
-                    )
+                    ch = self._channel_for_key(key)
+                    if self.mpe:
+                        self.midi.channel_aftertouch(pressure, ch)
+                    else:
+                        self.midi.poly_aftertouch(note, pressure, ch)
                     self._last_aftertouch[key] = pressure
-            self._poll_channel_aftertouch(pressures)
+            if not self.mpe and self._channel_at_enabled:
+                self._poll_channel_aftertouch(pressures)
         if not raw_note_edges:
             self._poll_hall_cc()
             self._sync_space_sustain_latch()
@@ -1249,18 +1098,24 @@ class KeyboardController:
                 continue
             self._hall_raw_note_edge(vk, device)
 
+    def _effective_release_raw(self) -> int:
+        act = self._hall_actuation_raw
+        noise_floor = max(self._hall_release_raw, self._hall_rest_raw + 8)
+        return min(max(1, act - 12), max(noise_floor, 28))
+
     def _poll_hall_note_watchdog(self, device: int = 0) -> None:
         """Turn off sounding notes when analog has been at or below release long enough."""
         if not self._hall_analog:
             return
         now = time.monotonic()
         confirm = self._hall_release_confirm_s
+        rel = self._effective_release_raw()
         for key in list(self._held_notes.keys()):
             dev, vk = key
             _travel, raw, slot = self._hall_analog.read_travel_detail(vk)
             if slot < 0:
                 continue
-            if raw <= self._hall_release_raw:
+            if raw <= rel:
                 since = self._hall_release_below_since.get(key)
                 if since is None:
                     self._hall_release_below_since[key] = now
@@ -1272,24 +1127,88 @@ class KeyboardController:
             else:
                 self._hall_release_below_since.pop(key, None)
 
+    def _reattack_sustained(self, vk: int, device: int) -> bool:
+        key = (device, vk)
+        if key not in self._sustained:
+            return False
+        self._held_notes[key] = self._sustained.pop(key)
+        if self._hall_analog is not None and self._hall_enabled:
+            self._hall_analog.set_key_pressed(vk, True)
+        self._arm_aftertouch_stroke(vk, key)
+        self._aftertouch_register_note_on(vk, device)
+        self._hall_rearmed.discard(key)
+        return True
+
+    def _channel_for_key(self, key: tuple[int, int]) -> int:
+        if self.mpe:
+            ch = self._mpe.channel_for(key)
+            if ch is not None:
+                return ch
+        return self._channel_for_vk(key[1], key[0])
+
+    def _note_off_key(
+        self, key: tuple[int, int], note: int, *, ignore_runtime_error: bool = False
+    ) -> None:
+        ch = self._channel_for_key(key)
+        try:
+            self.midi.note_off(note, channel=ch)
+            if self.mpe and self._mpe.release(key) is not None:
+                self.midi.channel_aftertouch(0, ch)
+        except RuntimeError:
+            if self.mpe:
+                self._mpe.release(key)
+            if not ignore_runtime_error:
+                raise
+
+    def _emit_new_note_on(
+        self,
+        vk: int,
+        device: int,
+        note: int,
+        vel: int,
+        *,
+        discard_rearm: bool = False,
+    ) -> None:
+        key = (device, vk)
+        if self.mpe:
+            ch, evicted = self._mpe.allocate(key)
+            if evicted is not None:
+                old_note = self._held_notes.pop(evicted, None)
+                if old_note is not None:
+                    self._last_aftertouch.pop(evicted, None)
+                    self._aftertouch_stroke.pop(evicted, None)
+                    self._aftertouch_note_released(evicted[1], evicted[0])
+                    self.midi.note_off(old_note, channel=ch)
+                old_sustained = self._sustained.pop(evicted, None)
+                if old_sustained is not None:
+                    self.midi.note_off(old_sustained, channel=ch)
+            self.midi.channel_aftertouch(0, ch)
+        else:
+            ch = self._channel_for_vk(vk, device)
+        self.midi.note_on(note, vel, ch)
+        self._held_notes[key] = note
+        self._arm_aftertouch_stroke(vk, key)
+        self._aftertouch_register_note_on(vk, device)
+        if discard_rearm:
+            self._hall_rearmed.discard(key)
+        if self.debug:
+            self.on_status(
+                f"  note-on {note} vel={vel} held={list(self._held_notes.values())}"
+            )
+
     def _hall_raw_note_edge(self, vk: int, device: int) -> None:
         key = (device, vk)
         travel, raw, slot = self._hall_analog.read_travel_detail(vk)
         if slot < 0:
             return
-        if raw <= self._hall_release_raw:
+        if raw <= self._effective_release_raw():
             self._hall_rearmed.add(key)
         if key in self._held_notes:
             return
         if key not in self._hall_rearmed:
             return
         if raw >= self._hall_actuation_raw:
-            if key in self._sustained:
-                self._held_notes[key] = self._sustained.pop(key)
-                self._hall_analog.set_key_pressed(vk, True)
-                self._arm_aftertouch_stroke(vk, key)
-                self._aftertouch_register_note_on(vk, device)
-                self._hall_rearmed.discard(key)
+            if self._reattack_sustained(vk, device):
                 return
             note = self._natural_note(vk, device)
             if note is None:
@@ -1303,15 +1222,7 @@ class KeyboardController:
                     f"{features.window_ms:.1f}ms spd={features.speed_raw_per_ms:.1f}/ms "
                     f"vel={vel}{features.log_suffix()}"
                 )
-            self.midi.note_on(note, vel, self._channel_for_vk(vk, device))
-            self._held_notes[key] = note
-            self._arm_aftertouch_stroke(vk, key)
-            self._aftertouch_register_note_on(vk, device)
-            self._hall_rearmed.discard(key)
-            if self.debug:
-                self.on_status(
-                    f"  note-on {note} vel={vel} held={list(self._held_notes.values())}"
-                )
+            self._emit_new_note_on(vk, device, note, vel, discard_rearm=True)
 
     def _release_note_key(self, vk: int, device: int, *, raw: int | None = None) -> None:
         key = (device, vk)
@@ -1327,7 +1238,7 @@ class KeyboardController:
         if not self.dual_channel and self._pedal_for_vk(vk):
             self._sustained[key] = note
         else:
-            self.midi.note_off(note, channel=self._channel_for_vk(vk, device))
+            self._note_off_key(key, note)
         if self.debug:
             extra = f" raw={raw}" if raw is not None else ""
             self.on_status(f"  note-off {note}{extra}")
@@ -1473,13 +1384,6 @@ class KeyboardController:
         self._hook = user32.SetWindowsHookExW(WH_KEYBOARD_LL, self._proc, handle, 0)
         if not self._hook:
             raise ctypes.WinError(ctypes.get_last_error())
-        self._mouse_hook = user32.SetWindowsHookExW(
-            WH_MOUSE_LL, self._mouse_proc, handle, 0
-        )
-        if not self._mouse_hook:
-            user32.UnhookWindowsHookEx(self._hook)
-            self._hook = None
-            raise ctypes.WinError(ctypes.get_last_error())
         self._installed = True
         self._emit_status()
 
@@ -1490,9 +1394,6 @@ class KeyboardController:
     def uninstall(self) -> None:
         # Unhook before taking _lock: the hook proc waits on that lock.
         self.enabled = False
-        if self._mouse_hook:
-            user32.UnhookWindowsHookEx(self._mouse_hook)
-            self._mouse_hook = None
         if self._hook:
             user32.UnhookWindowsHookEx(self._hook)
             self._hook = None
@@ -1510,8 +1411,7 @@ class KeyboardController:
         state = "ON" if self.enabled else "OFF"
         self.on_status(
             f"[{state}] layout={self.layout} {self._velocity_status()}"
-            f" cc{self.mouse_cc_y}={self._last_cc_y} pitch={self._last_pitch}"
-            f" wheel_cc={self.mouse_wheel_cc}={self._last_wheel_cc if self.mouse_wheel_cc is not None else 'off'}"
+            f" pitch={self._last_pitch}"
             f" transpose={self._transpose}"
             f"{self._octave_status()}{self._hold_octave_status()}"
             f" pedalL={'on' if self._pedal_low else 'off'}"
@@ -1540,12 +1440,10 @@ class KeyboardController:
         except RuntimeError:
             pass
         for key, note in list(self._sustained.items()):
-            try:
-                self.midi.note_off(note, channel=self._channel_for_vk(key[1], key[0]))
-            except RuntimeError:
-                pass
+            self._note_off_key(key, note, ignore_runtime_error=True)
         self._sustained.clear()
         self._held_notes.clear()
+        self._mpe.clear()
         self._last_aftertouch.clear()
         self._aftertouch_stroke.clear()
         self._aftertouch_key_order.clear()
@@ -1555,8 +1453,6 @@ class KeyboardController:
         self._lwin_down = False
         self._rwin_down = False
         self._left_arrow = False
-        self._mmb = False
-        self._wheel_snap_at = None
         self._pitch = float(PITCH_CENTER)
         self._last_pitch = PITCH_CENTER
         for binding in self._hall_cc_bindings:
@@ -1672,15 +1568,17 @@ class KeyboardController:
             self._restore_os_keyboard(extra_vks=extra_vks)
         self._emit_status()
 
+    @staticmethod
+    def _is_modifier_side(
+        vk: int, flags: int, codes: tuple[int, int, int], want_vk: int
+    ) -> bool:
+        return vk in codes and canonical_modifier_vk(vk, flags) == want_vk
+
     def _is_left_alt(self, vk: int, flags: int) -> bool:
-        if vk not in (VK_MENU, VK_LMENU, VK_RMENU):
-            return False
-        return canonical_modifier_vk(vk, flags) == VK_LMENU
+        return self._is_modifier_side(vk, flags, (VK_MENU, VK_LMENU, VK_RMENU), VK_LMENU)
 
     def _is_right_alt(self, vk: int, flags: int) -> bool:
-        if vk not in (VK_MENU, VK_LMENU, VK_RMENU):
-            return False
-        return canonical_modifier_vk(vk, flags) == VK_RMENU
+        return self._is_modifier_side(vk, flags, (VK_MENU, VK_LMENU, VK_RMENU), VK_RMENU)
 
     def _any_alt(self) -> bool:
         return self._lalt or self._ralt
@@ -1840,14 +1738,14 @@ class KeyboardController:
         return False
 
     def _is_left_ctrl(self, vk: int, flags: int) -> bool:
-        if vk not in (VK_CONTROL, VK_LCONTROL, VK_RCONTROL):
-            return False
-        return canonical_modifier_vk(vk, flags) == VK_LCONTROL
+        return self._is_modifier_side(
+            vk, flags, (VK_CONTROL, VK_LCONTROL, VK_RCONTROL), VK_LCONTROL
+        )
 
     def _is_right_ctrl(self, vk: int, flags: int) -> bool:
-        if vk not in (VK_CONTROL, VK_LCONTROL, VK_RCONTROL):
-            return False
-        return canonical_modifier_vk(vk, flags) == VK_RCONTROL
+        return self._is_modifier_side(
+            vk, flags, (VK_CONTROL, VK_LCONTROL, VK_RCONTROL), VK_RCONTROL
+        )
 
     def _device_channels(self, _device: int) -> tuple[int, int]:
         return (self.midi.channel, self.channel_high_rows)
@@ -1859,11 +1757,15 @@ class KeyboardController:
         return chord
 
     def _lead_channel(self) -> int:
+        if self.mpe:
+            return 0
         if self.dual_channel:
             return self.channel_high_rows
         return self.midi.channel
 
     def _space_sustain_channel(self) -> int | None:
+        if self.mpe:
+            return 0
         if self.dual_channel:
             return self.midi.channel
         return None
@@ -1978,7 +1880,7 @@ class KeyboardController:
             if self._sustain_active_for_vk(vk, dev):
                 continue
             note = self._sustained.pop(key)
-            self.midi.note_off(note, channel=self._channel_for_vk(vk, dev))
+            self._note_off_key(key, note)
 
     def _sync_space_sustain_latch(self) -> None:
         """On sustain disengage, flush ghost _sustained."""
@@ -1994,7 +1896,7 @@ class KeyboardController:
                 self._sustained.pop(key, None)
                 continue
             note = self._sustained.pop(key)
-            self.midi.note_off(note, channel=self._channel_for_vk(key[1], key[0]))
+            self._note_off_key(key, note)
 
     def _set_pedal(self, low: bool, down: bool) -> None:
         if low:
@@ -2020,50 +1922,6 @@ class KeyboardController:
         if self.debug:
             which = "low-rows" if low else "high-rows"
             self.on_status(f"  split-sustain {which}={'on' if down else 'off'}")
-
-    def _handle_mmb(self, down: bool) -> bool:
-        if not self.enabled or not self.mouse_wheel_pitch:
-            return False
-        if down:
-            self._mmb = True
-            self._wheel_snap_at = None
-        elif self._mmb:
-            self._mmb = False
-            self._snap_pitch()
-        return True
-
-    def _low_level_mouse(self, nCode: int, wParam: int, lParam: int) -> int:
-        try:
-            if nCode >= HC_ACTION and wParam in (
-                WM_MBUTTONDOWN,
-                WM_MBUTTONUP,
-                WM_MBUTTONDBLCLK,
-            ):
-                with self._lock:
-                    if self._handle_mmb(wParam != WM_MBUTTONUP):
-                        return 1
-            if nCode >= HC_ACTION and wParam in (
-                WM_XBUTTONDOWN,
-                WM_XBUTTONUP,
-                WM_XBUTTONDBLCLK,
-            ):
-                info = ctypes.cast(lParam, ctypes.POINTER(MSLLHOOKSTRUCT)).contents
-                xbtn = (int(info.mouseData) >> 16) & 0xFFFF
-                which = 4 if xbtn == XBUTTON1 else 5 if xbtn == XBUTTON2 else 0
-                if which and self.enabled:
-                    down = wParam != WM_XBUTTONUP
-                    with self._lock:
-                        if which == self._xbtn_low:
-                            self._set_pedal(True, down)
-                        elif which == self._xbtn_high:
-                            self._set_pedal(False, down)
-                    return 1
-        except Exception as exc:  # noqa: BLE001
-            try:
-                self.on_status(f"mouse hook error: {exc}")
-            except Exception:
-                pass
-        return user32.CallNextHookEx(self._mouse_hook, nCode, wParam, lParam)
 
     def _low_level(self, nCode: int, wParam: int, lParam: int) -> int:
         try:
@@ -2125,10 +1983,11 @@ class KeyboardController:
         slot = -1
         if self._hall_analog is not None:
             _travel, raw, slot = self._hall_analog.read_travel_detail(vk)
-        if slot >= 0 and raw > self._hall_release_raw:
+        rel = self._effective_release_raw()
+        if slot >= 0 and raw >= self._hall_actuation_raw:
             return
         self._release_note_key(vk, device, raw=raw)
-        if slot < 0 or raw <= self._hall_release_raw:
+        if slot < 0 or raw <= rel:
             self._hall_rearmed.add(key)
 
     def set_overlay_visible(self, visible: bool) -> None:
@@ -2260,7 +2119,9 @@ class KeyboardController:
             return False
         return bool(user32.GetAsyncKeyState(vk) & 0x8000)
 
-    def _overlay_highlight_down_vks(self) -> set[int]:
+    def _overlay_highlight_down_vks(
+        self, *, space_physical: bool | None = None
+    ) -> set[int]:
         """Highlight set for the map UI: hook state only, never MIDI side effects."""
         down = set(self._overlay_down)
         if self.offsets:
@@ -2276,7 +2137,11 @@ class KeyboardController:
             if (
                 binding.vk == VK_SPACE
                 and binding.last_value <= 0
-                and not self._vk_physical_down(VK_SPACE)
+                and not (
+                    self._vk_physical_down(VK_SPACE)
+                    if space_physical is None
+                    else space_physical
+                )
             ):
                 continue
             down.add(binding.vk)
@@ -2289,8 +2154,9 @@ class KeyboardController:
 
     def overlay_snapshot(self) -> OverlaySnapshot:
         """Copy live state under the lock. Note names are formatted by the UI."""
+        space_physical = self._vk_physical_down(VK_SPACE)
         with self._lock:
-            down = self._overlay_highlight_down_vks()
+            down = self._overlay_highlight_down_vks(space_physical=space_physical)
             space = self._hall_cc_for_vk(VK_SPACE)
             return OverlaySnapshot(
                 visible=self.overlay_visible,
@@ -2346,6 +2212,7 @@ class KeyboardController:
                 settings_midi_port=str(self._midi_port_name),
                 settings_midi_channel=int(self.midi.channel),
                 settings_dual_channel=bool(self.dual_channel),
+                settings_mpe=bool(self.mpe),
                 settings_channel_high_rows=int(self.channel_high_rows),
                 settings_space_sustain_both=bool(self.space_sustain_both),
                 settings_actuation_raw=int(self._hall_actuation_raw),
@@ -2356,6 +2223,7 @@ class KeyboardController:
                 ),
                 settings_stroke_max_ms=int(round(self.settings_stroke_max_ms())),
                 settings_aftertouch_enabled=bool(self._aftertouch_enabled),
+                settings_channel_at=bool(self._channel_at_enabled),
                 settings_aftertouch_deadzone=float(self._aftertouch_curve.deadzone),
                 settings_aftertouch_start_pct=int(self._aftertouch_start_pct),
                 settings_aftertouch_end_pct=int(self._aftertouch_end_pct),
@@ -2720,85 +2588,18 @@ class KeyboardController:
         default_cc: int,
         vel_block: dict,
     ) -> _HallCcBinding | None:
-        cfg = dict(block or {})
-        if not cfg.get("enabled", False):
-            return None
-        ch = cfg.get("channel")
-        channel = None if ch in (None, "null") else int(ch)
-        raw_min = cfg.get("raw_min")
-        rest = self._hall_rest_raw if raw_min in (None, "null") else max(0, int(raw_min))
-        dz_cfg = cfg.get("deadzone_raw")
-        if dz_cfg in (None, "null"):
-            # Sit just under typical rest ADC (R85 ~12–25): start CC above rest flutter.
-            deadzone_raw = max(0, self._hall_rest_raw + 6)
-        else:
-            deadzone_raw = max(0, int(dz_cfg))
-        norm_dead = float(cfg.get("deadzone", self._continuous_deadzone))
-        curve = TravelCurve.from_dict({**vel_block, "deadzone": norm_dead})
-        return _HallCcBinding(
-            vk=vk,
-            cc_num=int(cfg.get("cc", default_cc)),
-            channel=channel,
-            curve=curve,
-            raw_min=rest,
-            deadzone_raw=deadzone_raw,
-            debug=bool(cfg.get("debug", False)),
-            invert=bool(cfg.get("invert", False)),
+        return hall_cc_binding_from_config(
+            block,
+            vk,
+            default_cc,
+            vel_block,
+            hall_rest_raw=self._hall_rest_raw,
+            continuous_deadzone=self._continuous_deadzone,
         )
 
     @staticmethod
     def _hall_cc_value(binding: _HallCcBinding, value: int) -> int:
-        v = max(0, min(127, int(value)))
-        if binding.invert:
-            return 127 - v
-        return v
-
-    def _hall_pitch_binding_from_config(
-        self,
-        block: dict | None,
-        vk: int,
-        vel_block: dict,
-        *,
-        default_direction: int = 1,
-        fixed_bend: bool = False,
-    ) -> _HallPitchBinding | None:
-        cfg = dict(block or {})
-        if not cfg.get("enabled", False):
-            return None
-        ch = cfg.get("channel")
-        channel = None if ch in (None, "null") else int(ch)
-        raw_min = cfg.get("raw_min")
-        rest = self._hall_rest_raw if raw_min in (None, "null") else max(0, int(raw_min))
-        dz_cfg = cfg.get("deadzone_raw")
-        if dz_cfg in (None, "null"):
-            deadzone_raw = max(0, self._hall_rest_raw + 6)
-        else:
-            deadzone_raw = max(0, int(dz_cfg))
-        norm_dead = float(cfg.get("deadzone", self._continuous_deadzone))
-        curve = TravelCurve.from_dict({**vel_block, "deadzone": norm_dead})
-        semitones = float(cfg.get("semitones", 2.0))
-        direction = default_direction
-        dir_cfg = cfg.get("direction")
-        if isinstance(dir_cfg, str):
-            if dir_cfg.strip().lower() in ("down", "-", "negative"):
-                direction = -1
-            elif dir_cfg.strip().lower() in ("up", "+", "positive"):
-                direction = 1
-        elif dir_cfg is not None:
-            direction = -1 if int(dir_cfg) < 0 else 1
-        if cfg.get("binary") is True or cfg.get("fixed_bend") is True:
-            fixed_bend = True
-        return _HallPitchBinding(
-            vk=vk,
-            channel=channel,
-            curve=curve,
-            raw_min=rest,
-            deadzone_raw=deadzone_raw,
-            semitones=semitones,
-            direction=int(direction),
-            fixed_bend=bool(fixed_bend),
-            debug=bool(cfg.get("debug", False)),
-        )
+        return hall_cc_value(binding, value)
 
     def _hall_pitch_for_vk(self, vk: int) -> _HallPitchBinding | None:
         for binding in self._hall_pitch_bindings:
@@ -2846,24 +2647,9 @@ class KeyboardController:
                     )
                 if slot < 0:
                     continue
-            raw_min = binding.raw_min
-            binding.stroke_peak = max(binding.stroke_peak, raw)
-            if raw <= self._hall_release_raw or raw <= effective_floor:
-                value = 0
-            else:
-                raw_max = max(
-                    binding.press_ceiling,
-                    binding.stroke_peak,
-                    effective_floor + 1,
-                )
-                value = cc127_from_raw_range(
-                    raw,
-                    raw_min,
-                    raw_max,
-                    binding.curve,
-                    deadzone_raw=binding.deadzone_raw,
-                )
-            mapped = self._hall_cc_value(binding, value)
+            mapped, effective_floor = compute_cc_for_binding(
+                binding, raw, self._hall_release_raw
+            )
             if binding.vk == VK_SPACE and VK_SPACE not in self._key_remaps:
                 self._update_space_cc_sustain_state(mapped)
             if mapped != binding.last_value:
@@ -2883,11 +2669,7 @@ class KeyboardController:
                         f"{' inv' if binding.invert else ''}"
                     )
             if raw <= self._hall_release_raw and not self._vk_physical_down(binding.vk):
-                binding.down = False
-                binding.stroke_peak = 0
-                binding.press_ceiling = 0
-                if self._hall_analog is not None:
-                    self._hall_analog.set_key_pressed(binding.vk, False)
+                hall_binding_release(binding, self._hall_analog)
                 if binding.vk == VK_SPACE and VK_SPACE not in self._key_remaps:
                     self._space_cc_sustain_engaged = False
                     self._update_space_cc_sustain_state(0)
@@ -2913,8 +2695,6 @@ class KeyboardController:
         if binding.fixed_bend:
             if not binding.down:
                 return
-            from mouse_cc import PITCH_MAX
-
             pitch = 0 if binding.direction < 0 else PITCH_MAX
             if pitch != binding.last_pitch:
                 self._pitch = float(pitch)
@@ -2925,26 +2705,9 @@ class KeyboardController:
         _travel, raw, slot = self._hall_analog.read_travel_detail(binding.vk)
         if slot < 0:
             return
-        raw_min = binding.raw_min
-        binding.stroke_peak = max(binding.stroke_peak, raw)
-        effective_floor = raw_min + binding.deadzone_raw
-        if raw <= self._hall_release_raw or raw <= effective_floor:
-            pitch = PITCH_CENTER
-        else:
-            raw_max = max(
-                binding.press_ceiling,
-                binding.stroke_peak,
-                effective_floor + 1,
-            )
-            pitch = pitch_bend_from_raw_range(
-                raw,
-                raw_min,
-                raw_max,
-                binding.curve,
-                deadzone_raw=binding.deadzone_raw,
-                semitones=binding.semitones,
-                direction=binding.direction,
-            )
+        pitch, effective_floor = compute_pitch_for_binding(
+            binding, raw, self._hall_release_raw
+        )
         if pitch != binding.last_pitch:
             self._pitch = float(pitch)
             self.midi.pitch_bend(pitch, ch)
@@ -2956,11 +2719,7 @@ class KeyboardController:
                     f"dir={binding.direction}→{pitch}"
                 )
         if raw <= self._hall_release_raw and not self._vk_physical_down(binding.vk):
-            binding.down = False
-            binding.stroke_peak = 0
-            binding.press_ceiling = 0
-            if self._hall_analog is not None:
-                self._hall_analog.set_key_pressed(binding.vk, False)
+            hall_binding_release(binding, self._hall_analog)
 
     def _send_hall_cc_value(self, binding: _HallCcBinding, value: int) -> None:
         mapped = self._hall_cc_value(binding, value)
@@ -2988,25 +2747,15 @@ class KeyboardController:
         binding.last_pitch = PITCH_CENTER
 
     def _hall_binding_set_down(self, binding: _HallCcBinding | _HallPitchBinding) -> None:
-        binding.down = True
-        _t, raw, _slot = self._hall_analog.read_travel_detail(binding.vk)
-        binding.stroke_peak = max(0, raw)
-        scale = self._hall_analog.travel_scale_max()
-        effective_floor = binding.raw_min + binding.deadzone_raw
-        binding.press_ceiling = max(scale, binding.stroke_peak, effective_floor + 200)
-        self._hall_analog.set_key_pressed(binding.vk, True)
+        hall_binding_set_down(binding, self._hall_analog)
 
     def _handle_hall_pitch(self, vk: int, is_up: bool) -> bool:
         binding = self._hall_pitch_for_vk(vk)
         if binding is None or not self._hall_reader_ready():
             return False
         if is_up:
-            binding.down = False
-            if self._hall_analog is not None:
-                self._hall_analog.set_key_pressed(vk, False)
+            hall_binding_release(binding, self._hall_analog)
             self._send_hall_pitch_center(binding)
-            binding.stroke_peak = 0
-            binding.press_ceiling = 0
             binding.last_pitch = -1
             return True
         self._hall_binding_set_down(binding)
@@ -3018,12 +2767,8 @@ class KeyboardController:
         if binding is None or not self._hall_reader_ready():
             return False
         if is_up:
-            binding.down = False
-            if self._hall_analog is not None:
-                self._hall_analog.set_key_pressed(vk, False)
+            hall_binding_release(binding, self._hall_analog)
             self._send_hall_cc_value(binding, 0)
-            binding.stroke_peak = 0
-            binding.press_ceiling = 0
             binding.last_value = -1
             if vk == VK_SPACE and VK_SPACE not in self._key_remaps:
                 self._space_cc_sustain_engaged = False
@@ -3085,9 +2830,7 @@ class KeyboardController:
             return True
         if key in self._held_notes:
             return True
-        if key in self._sustained:
-            self._held_notes[key] = self._sustained.pop(key)
-            self._aftertouch_register_note_on(vk, device)
+        if self._reattack_sustained(vk, device):
             return True
         note = fixed_note if fixed_note is not None else self._natural_note(vk, device)
         if note is None:
@@ -3105,12 +2848,5 @@ class KeyboardController:
                 f"{features.window_ms:.1f}ms spd={features.speed_raw_per_ms:.1f}/ms "
                 f"raw_peak={features.raw_peak} vel={vel}{features.log_suffix()}"
             )
-        self.midi.note_on(note, vel, self._channel_for_vk(vk, device))
-        self._held_notes[key] = note
-        self._arm_aftertouch_stroke(vk, key)
-        self._aftertouch_register_note_on(vk, device)
-        if self.debug:
-            self.on_status(
-                f"  note-on {note} vel={vel} held={list(self._held_notes.values())}"
-            )
+        self._emit_new_note_on(vk, device, note, vel)
         return True

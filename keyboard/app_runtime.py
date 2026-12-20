@@ -37,8 +37,6 @@ def log_startup_banner(
     dual_channel: bool,
     channel_high_rows: int,
     channel: int,
-    mouse_wheel_pitch: bool,
-    wheel_cc_arg: int | None,
     emit: Callable[[str], None],
 ) -> None:
     layout = str(cfg.get("layout", "extended_janko"))
@@ -108,13 +106,6 @@ def log_startup_banner(
             f"  Dual channel  number+Q → ch {midi.channel + 1}, "
             f"A–Z letters → ch {channel_high_rows + 1} (not Tab/Caps/Shift notes)"
         )
-    emit("  Mouse         Side buttons = row sustain (low / high); swap 4/5 in config if reversed")
-    if mouse_wheel_pitch:
-        emit("  Wheel         Pitch bend (snaps to center); middle-click latches bend")
-    elif wheel_cc_arg is not None:
-        emit(f"  Wheel         CC {wheel_cc_arg} (not pitch bend; see mouse_wheel_pitch in config)")
-    else:
-        emit("  Wheel         disabled (mouse_wheel_cc null)")
     emit("  Scroll Lock   Show / hide keyboard map")
     emit("  Close window  Quit application")
     emit("")
@@ -305,12 +296,6 @@ class MidiRuntime:
 
         cfg = self._cfg
         emit = self._on_status
-        cc_y_raw = cfg.get("mouse_cc_y", None)
-        cc_y = None if cc_y_raw in (None, "null") else int(cc_y_raw)
-        mouse_pitch_bend = bool(cfg.get("mouse_pitch_bend", False))
-        mouse_wheel_pitch = bool(cfg.get("mouse_wheel_pitch", False))
-        wheel_cc = cfg.get("mouse_wheel_cc", None)
-        wheel_cc_arg = None if wheel_cc in (None, "null") else int(wheel_cc)
 
         channel = int(cfg.get("channel", 0))
         dual_channel = bool(cfg.get("dual_channel", False))
@@ -326,8 +311,6 @@ class MidiRuntime:
             dual_channel=dual_channel,
             channel_high_rows=channel_high_rows,
             channel=channel,
-            mouse_wheel_pitch=mouse_wheel_pitch,
-            wheel_cc_arg=wheel_cc_arg,
             emit=emit,
         )
 
@@ -366,22 +349,10 @@ class MidiRuntime:
             debug=debug,
             layout=layout,
             true_janko=bool(cfg.get("true_janko", False)),
-            mouse_cc_y=cc_y,
-            mouse_pitch_bend=mouse_pitch_bend,
-            mouse_sensitivity=float(cfg.get("mouse_sensitivity", 0.4)),
-            mouse_pitch_sensitivity=float(cfg.get("mouse_pitch_sensitivity", 24.0)),
-            mouse_wheel_cc=wheel_cc_arg,
-            mouse_wheel_sensitivity=float(cfg.get("mouse_wheel_sensitivity", 8.0)),
-            mouse_wheel_pitch=bool(cfg.get("mouse_wheel_pitch", False)),
-            mouse_wheel_pitch_sensitivity=float(
-                cfg.get("mouse_wheel_pitch_sensitivity", 512.0)
-            ),
-            mouse_wheel_pitch_snap_ms=int(cfg.get("mouse_wheel_pitch_snap_ms", 120)),
-            mouse_xbutton_low_rows=int(cfg.get("mouse_xbutton_low_rows", 5)),
-            mouse_xbutton_high_rows=int(cfg.get("mouse_xbutton_high_rows", 4)),
             dual_channel=dual_channel,
             channel_high_rows=channel_high_rows,
             space_sustain_both=space_sustain_both,
+            mpe=bool(cfg.get("mpe", False)),
             hall_analog=hall_reader,
             hall_effect=hall_cfg,
             aftertouch=cfg.get("aftertouch"),
@@ -410,8 +381,8 @@ class MidiRuntime:
 
         controller.install()
         mouse = RawMouseListener(
-            controller.on_mouse_delta,
-            controller.on_mouse_wheel,
+            lambda _dx, _dy: None,
+            lambda _delta: None,
             on_key=controller.on_raw_key,
         )
         self._mouse = mouse
@@ -463,7 +434,6 @@ class MidiRuntime:
                         return
                     user32.DispatchMessageW(ctypes.byref(msg))
                 try:
-                    controller.poll_wheel_snap()
                     controller.poll_hall()
                 except Exception as exc:
                     now = time.monotonic()
