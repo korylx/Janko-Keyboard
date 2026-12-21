@@ -59,6 +59,8 @@ _ACTION_CHOICES: tuple[tuple[str, str], ...] = (
     ("cc", "MIDI CC (HE)"),
     ("pitch_bend", "Pitch Bend (HE)"),
     ("chord_slide", "MPE Chord Slide"),
+    ("velocity_set", "Set Baseline Velocity"),
+    ("velocity_delta", "Temp Velocity +/-"),
     ("off", "Off (Disabled)"),
 )
 _ACTION_LABEL_BY_ID = dict(_ACTION_CHOICES)
@@ -94,7 +96,13 @@ def remap_fill_and_edge(remap: KeyRemap | None) -> tuple[str, str]:
         return _KEY, _KEY_EDGE
     if remap.action in ("cc", "pitch_bend"):
         return _REMAP_MIDI_FILL, _REMAP_MIDI_EDGE
-    if remap.action in ("octave_shift", "sustain", "chord_slide"):
+    if remap.action in (
+        "octave_shift",
+        "sustain",
+        "chord_slide",
+        "velocity_set",
+        "velocity_delta",
+    ):
         return _REMAP_META_FILL, _REMAP_META_EDGE
     if remap.action == "off":
         return _REMAP_OFF_FILL, _REMAP_OFF_EDGE
@@ -127,11 +135,16 @@ class KeyRemapPanel:
         self._pb_semi_var: Any = None
         self._pb_ch_var: Any = None
         self._pb_fixed_var: Any = None
+        self._vel_set_var: Any = None
+        self._vel_delta_var: Any = None
+        self._vel_row_var: Any = None
 
         self._opt_oct_frame: Any = None
         self._opt_sus_frame: Any = None
         self._opt_cc_frame: Any = None
         self._opt_pb_frame: Any = None
+        self._opt_vel_set_frame: Any = None
+        self._opt_vel_delta_frame: Any = None
 
     def is_open(self) -> bool:
         if self._canvas is None:
@@ -400,6 +413,68 @@ class KeyRemapPanel:
             activebackground=_BG,
         ).pack(side="left")
 
+        # Set baseline velocity options
+        self._opt_vel_set_frame = tk.Frame(opts_host, bg=_BG)
+        tk.Label(
+            self._opt_vel_set_frame, text="Baseline velocity:", bg=_BG, fg=_STATUS_FG
+        ).pack(side="left", padx=(0, 6))
+        self._vel_set_var = tk.StringVar(value="80")
+        vel_set_spin = tk.Spinbox(
+            self._opt_vel_set_frame,
+            from_=1,
+            to=127,
+            increment=5,
+            textvariable=self._vel_set_var,
+            width=5,
+            bg=_KEY,
+            fg=_CAP,
+            buttonbackground=_KEY_EDGE,
+            highlightthickness=0,
+            command=self._on_editor_change,
+        )
+        vel_set_spin.pack(side="left")
+        vel_set_spin.bind("<Return>", lambda _e: self._on_editor_change())
+        vel_set_spin.bind("<FocusOut>", lambda _e: self._on_editor_change())
+
+        # Temporary velocity +/- options
+        self._opt_vel_delta_frame = tk.Frame(opts_host, bg=_BG)
+        tk.Label(
+            self._opt_vel_delta_frame, text="Velocity delta:", bg=_BG, fg=_STATUS_FG
+        ).pack(side="left", padx=(0, 6))
+        self._vel_delta_var = tk.StringVar(value="24")
+        vel_delta_spin = tk.Spinbox(
+            self._opt_vel_delta_frame,
+            from_=-127,
+            to=127,
+            increment=4,
+            textvariable=self._vel_delta_var,
+            width=5,
+            bg=_KEY,
+            fg=_CAP,
+            buttonbackground=_KEY_EDGE,
+            highlightthickness=0,
+            command=self._on_editor_change,
+        )
+        vel_delta_spin.pack(side="left", padx=(0, 10))
+        vel_delta_spin.bind("<Return>", lambda _e: self._on_editor_change())
+        vel_delta_spin.bind("<FocusOut>", lambda _e: self._on_editor_change())
+
+        tk.Label(
+            self._opt_vel_delta_frame, text="Target rows:", bg=_BG, fg=_STATUS_FG
+        ).pack(side="left", padx=(0, 6))
+        self._vel_row_var = tk.StringVar(value=_OCT_ROW_LABEL_BY_ID["both"])
+        vel_row_box = ttk.Combobox(
+            self._opt_vel_delta_frame,
+            textvariable=self._vel_row_var,
+            values=[lbl for _, lbl in _OCT_ROW_CHOICES],
+            state="readonly",
+            width=14,
+        )
+        vel_row_box.pack(side="left")
+        _attach_overlay_combobox(vel_row_box, list_rows=len(_OCT_ROW_CHOICES))
+        _no_takefocus(vel_row_box)
+        vel_row_box.bind("<<ComboboxSelected>>", lambda _e: self._on_editor_change())
+
         # Pitch bend options
         self._opt_pb_frame = tk.Frame(opts_host, bg=_BG)
         tk.Label(self._opt_pb_frame, text="Direction:", bg=_BG, fg=_STATUS_FG).pack(
@@ -468,12 +543,76 @@ class KeyRemapPanel:
             activebackground=_BG,
         ).pack(side="left")
 
+        # Set baseline velocity options
+        self._opt_vel_set_frame = tk.Frame(opts_host, bg=_BG)
+        tk.Label(
+            self._opt_vel_set_frame, text="Baseline velocity:", bg=_BG, fg=_STATUS_FG
+        ).pack(side="left", padx=(0, 6))
+        self._vel_set_var = tk.StringVar(value="80")
+        vel_set_spin = tk.Spinbox(
+            self._opt_vel_set_frame,
+            from_=1,
+            to=127,
+            increment=5,
+            textvariable=self._vel_set_var,
+            width=5,
+            bg=_KEY,
+            fg=_CAP,
+            buttonbackground=_KEY_EDGE,
+            highlightthickness=0,
+            command=self._on_editor_change,
+        )
+        vel_set_spin.pack(side="left")
+        vel_set_spin.bind("<Return>", lambda _e: self._on_editor_change())
+        vel_set_spin.bind("<FocusOut>", lambda _e: self._on_editor_change())
+
+        # Temporary velocity +/- options
+        self._opt_vel_delta_frame = tk.Frame(opts_host, bg=_BG)
+        tk.Label(
+            self._opt_vel_delta_frame, text="Velocity delta:", bg=_BG, fg=_STATUS_FG
+        ).pack(side="left", padx=(0, 6))
+        self._vel_delta_var = tk.StringVar(value="24")
+        vel_delta_spin = tk.Spinbox(
+            self._opt_vel_delta_frame,
+            from_=-127,
+            to=127,
+            increment=4,
+            textvariable=self._vel_delta_var,
+            width=5,
+            bg=_KEY,
+            fg=_CAP,
+            buttonbackground=_KEY_EDGE,
+            highlightthickness=0,
+            command=self._on_editor_change,
+        )
+        vel_delta_spin.pack(side="left", padx=(0, 10))
+        vel_delta_spin.bind("<Return>", lambda _e: self._on_editor_change())
+        vel_delta_spin.bind("<FocusOut>", lambda _e: self._on_editor_change())
+
+        tk.Label(
+            self._opt_vel_delta_frame, text="Target rows:", bg=_BG, fg=_STATUS_FG
+        ).pack(side="left", padx=(0, 6))
+        self._vel_row_var = tk.StringVar(value=_OCT_ROW_LABEL_BY_ID["both"])
+        vel_row_box = ttk.Combobox(
+            self._opt_vel_delta_frame,
+            textvariable=self._vel_row_var,
+            values=[lbl for _, lbl in _OCT_ROW_CHOICES],
+            state="readonly",
+            width=14,
+        )
+        vel_row_box.pack(side="left")
+        _attach_overlay_combobox(vel_row_box, list_rows=len(_OCT_ROW_CHOICES))
+        _no_takefocus(vel_row_box)
+        vel_row_box.bind("<<ComboboxSelected>>", lambda _e: self._on_editor_change())
+
     def _show_option_frame(self, aid: str) -> None:
         for fr in (
             self._opt_oct_frame,
             self._opt_sus_frame,
             self._opt_cc_frame,
             self._opt_pb_frame,
+            self._opt_vel_set_frame,
+            self._opt_vel_delta_frame,
         ):
             if fr is not None:
                 fr.pack_forget()
@@ -485,6 +624,10 @@ class KeyRemapPanel:
             self._opt_cc_frame.pack(fill="x")
         elif aid == "pitch_bend" and self._opt_pb_frame is not None:
             self._opt_pb_frame.pack(fill="x")
+        elif aid == "velocity_set" and self._opt_vel_set_frame is not None:
+            self._opt_vel_set_frame.pack(fill="x")
+        elif aid == "velocity_delta" and self._opt_vel_delta_frame is not None:
+            self._opt_vel_delta_frame.pack(fill="x")
 
     def _select_key(self, vk: int) -> None:
         self._selected_vk = int(vk)
@@ -612,6 +755,30 @@ class KeyRemapPanel:
                 self._selected_vk, {"action": "chord_slide"}
             )
             return
+        if aid == "velocity_set":
+            try:
+                vel = max(1, min(127, int(self._vel_set_var.get())))
+            except (TypeError, ValueError):
+                vel = 80
+            self._controller.set_key_remap(
+                self._selected_vk, {"action": "velocity_set", "velocity": vel}
+            )
+            return
+        if aid == "velocity_delta":
+            try:
+                delta = max(-127, min(127, int(self._vel_delta_var.get())))
+            except (TypeError, ValueError):
+                delta = 24
+            rows = _OCT_ROW_ID_BY_LABEL.get(self._vel_row_var.get(), "both")
+            self._controller.set_key_remap(
+                self._selected_vk,
+                {
+                    "action": "velocity_delta",
+                    "velocity_delta": delta,
+                    "target_rows": rows,
+                },
+            )
+            return
         if aid == "off":
             self._controller.set_key_remap(self._selected_vk, {"action": "off"})
 
@@ -711,5 +878,12 @@ class KeyRemapPanel:
                         "Auto" if sel_remap.channel is None else str(int(sel_remap.channel) + 1)
                     )
                     self._pb_fixed_var.set(1 if sel_remap.fixed_bend else 0)
+                elif sel_remap.action == "velocity_set":
+                    self._vel_set_var.set(str(int(sel_remap.velocity)))
+                elif sel_remap.action == "velocity_delta":
+                    self._vel_delta_var.set(str(int(sel_remap.velocity_delta)))
+                    self._vel_row_var.set(
+                        _OCT_ROW_LABEL_BY_ID.get(sel_remap.target_rows, "Both rows")
+                    )
         finally:
             self._syncing = False

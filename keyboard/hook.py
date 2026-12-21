@@ -65,7 +65,12 @@ from hall_expression import (
 from strike_calibration import MIN_SWEEP_SAMPLES, StrikeCalibration
 from strike_estimators import StrikeFeatures
 from strike_velocity import HallStrikeConfig
-from velocity_sample import VelocityModel
+from velocity_sample import (
+    FixedVelocity,
+    HumanizeVelocity,
+    VelocityModel,
+    clamp_velocity,
+)
 from mouse_cc import PITCH_CENTER, PITCH_MAX
 
 from hook_modifiers import (
@@ -437,14 +442,28 @@ class KeyboardController:
         )
 
     def _sample_hold_delta_for_vk(self, vk: int) -> int:
-        if self._hall_enabled:
+        if self._hall_reader_ready():
             return 0
+        delta = 0
         if self._lalt or self._ralt:
-            return self._hold_delta(self._lalt, self._ralt)
-        return 0
+            delta += self._hold_delta(self._lalt, self._ralt)
+        for r_vk in self._remapped_down_vks:
+            remap = self._key_remaps.get(r_vk)
+            if remap is None or remap.action != "velocity_delta":
+                continue
+            if remap.target_rows == "top" and vk not in HIGH_ROW_VKS:
+                continue
+            if remap.target_rows == "bottom" and vk not in LOW_ROW_VKS:
+                continue
+            delta += int(remap.velocity_delta)
+        return delta
 
     def _hall_reader_ready(self) -> bool:
-        return self._hall_analog is not None and self._hall_analog.ready
+        return (
+            self._hall_enabled
+            and self._hall_analog is not None
+            and self._hall_analog.ready
+        )
 
     def _arm_aftertouch_stroke(self, vk: int, key: tuple[int, int]) -> None:
         if not self._aftertouch_enabled or not self._hall_reader_ready():
@@ -724,6 +743,68 @@ class KeyboardController:
             self._config_ref["chord_slide_ms"] = val
             self._persist_config()
 
+    def set_hall_enabled(self, enabled: bool) -> None:
+        val = bool(enabled)
+        with self._lock:
+            self._hall_enabled = val
+        if self._config_ref is not None:
+            he = self._config_ref.setdefault("hall_effect", {})
+            if isinstance(he, dict):
+                he["enabled"] = val
+            self._persist_config()
+        self._emit_status()
+
+    def set_non_he_velocity_settings(
+        self,
+        *,
+        mode: str | None = None,
+        baseline: int | None = None,
+        sd: float | None = None,
+        correlation: float | None = None,
+    ) -> None:
+        with self._lock:
+            vm = self._velocity_model
+            if mode is not None:
+                m = str(mode).strip().lower()
+                if m in ("fixed", "humanize"):
+                    vm.mode = m
+            if baseline is not None:
+                lvl = clamp_velocity(baseline)
+                vm.set_base_level(lvl)
+                vm.fixed = FixedVelocity(default=lvl)
+                vm.humanize = HumanizeVelocity(
+                    mean=lvl,
+                    sd=vm.humanize.sd,
+                    correlation=vm.humanize.correlation,
+                )
+            if sd is not None:
+                vm.humanize = HumanizeVelocity(
+                    mean=vm.humanize.mean,
+                    sd=max(0.0, min(60.0, float(sd))),
+                    correlation=vm.humanize.correlation,
+                )
+            if correlation is not None:
+                vm.humanize = HumanizeVelocity(
+                    mean=vm.humanize.mean,
+                    sd=vm.humanize.sd,
+                    correlation=max(0.0, min(0.99, float(correlation))),
+                )
+            cur_mode = vm.mode
+            cur_lvl = vm.level
+            cur_sd = vm.humanize.sd
+            cur_corr = vm.humanize.correlation
+        if self._config_ref is not None:
+            vel_cfg = self._config_ref.setdefault("velocity", {})
+            if isinstance(vel_cfg, dict):
+                vel_cfg["mode"] = cur_mode
+                vel_cfg.setdefault("fixed", {})["default"] = cur_lvl
+                hum = vel_cfg.setdefault("humanize", {})
+                hum["mean"] = cur_lvl
+                hum["sd"] = round(cur_sd, 2)
+                hum["correlation"] = round(cur_corr, 2)
+            self._persist_config()
+        self._emit_status()
+
     def set_aftertouch_deadzone(self, deadzone: float) -> None:
         dz = max(0.0, min(0.9, float(deadzone)))
         vel_block = dict(self._hall_vel_block)
@@ -899,7 +980,12 @@ class KeyboardController:
             self._remapped_down_vks.discard(vk)
         else:
             self._remapped_down_vks.add(vk)
-        if remap.action == "octave_shift":
+        if remap.action == "octave_shift" or remap.action == "velocity_delta":
+            return True
+        if remap.action == "velocity_set":
+            if not is_up:
+                self._velocity_model.set_base_level(remap.velocity)
+                self._emit_status()
             return True
         if remap.action == "sustain":
             if remap.sustain_mode == "analog" and self._hall_reader_ready() and vk in self._remap_cc_by_vk:
@@ -2596,6 +2682,13 @@ class KeyboardController:
                 down_vks=frozenset(down),
                 velocity_presets=tuple(int(p) for p in self._velocity_model.presets),
                 hall_velocity=self._hall_enabled,
+                hall_hardware_ready=bool(
+                    self._hall_analog is not None and self._hall_analog.ready
+                ),
+                settings_vel_mode=str(self._velocity_model.mode),
+                settings_vel_baseline=int(self._velocity_model.level),
+                settings_vel_sd=float(self._velocity_model.humanize.sd),
+                settings_vel_correlation=float(self._velocity_model.humanize.correlation),
                 space_cc=None if space is None else int(space.cc_num),
                 rctrl_bend=self._hall_pitch_for_vk(VK_RCONTROL) is not None,
                 lctrl_bend=self._hall_pitch_for_vk(VK_LCONTROL) is not None,
@@ -2709,6 +2802,7 @@ class KeyboardController:
             return prev[1]
         ate = self._handle_key(vk, flags, is_up, device)
         self._key_ingest_last[token] = (now, ate)
+        self._key_ingest_last.pop((token[0], not is_up_b), None)
         if is_up_b or vk not in (VK_MENU, VK_LMENU, VK_RMENU):
             self._reconcile_modifier_hold_from_keyboard()
         return ate

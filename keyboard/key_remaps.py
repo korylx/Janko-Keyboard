@@ -26,7 +26,17 @@ def default_key_remaps() -> dict[int, "KeyRemap"]:
     }
 
 REMAP_ACTIONS = frozenset(
-    {"pitch", "octave_shift", "sustain", "cc", "pitch_bend", "chord_slide", "off"}
+    {
+        "pitch",
+        "octave_shift",
+        "sustain",
+        "cc",
+        "pitch_bend",
+        "chord_slide",
+        "velocity_set",
+        "velocity_delta",
+        "off",
+    }
 )
 OCTAVE_SEMITONES = frozenset({-24, -12, 12, 24})
 OCTAVE_TARGET_ROWS = frozenset({"top", "bottom", "both"})
@@ -51,6 +61,8 @@ class KeyRemap:
     direction: str = "up"
     semitones_bend: float = 2.0
     fixed_bend: bool = False
+    velocity: int = 80
+    velocity_delta: int = 24
 
 
 def is_protected_vk(vk: int) -> bool:
@@ -123,6 +135,21 @@ def parse_key_remap(raw: dict[str, Any] | None) -> KeyRemap | None:
     if action == "chord_slide":
         return KeyRemap(action="chord_slide")
 
+    if action == "velocity_set":
+        vel = max(1, min(127, int(raw.get("velocity", 80))))
+        return KeyRemap(action="velocity_set", velocity=vel)
+
+    if action == "velocity_delta":
+        delta = max(-127, min(127, int(raw.get("velocity_delta", 24))))
+        rows = str(raw.get("target_rows", "both")).strip().lower()
+        if rows not in OCTAVE_TARGET_ROWS:
+            raise ValueError(
+                f"Velocity delta target_rows must be top/bottom/both, got {rows!r}"
+            )
+        return KeyRemap(
+            action="velocity_delta", velocity_delta=delta, target_rows=rows
+        )
+
     return KeyRemap(action="off")
 
 
@@ -157,6 +184,14 @@ def key_remap_to_dict(remap: KeyRemap) -> dict[str, Any]:
         }
     if remap.action == "chord_slide":
         return {"action": "chord_slide"}
+    if remap.action == "velocity_set":
+        return {"action": "velocity_set", "velocity": int(remap.velocity)}
+    if remap.action == "velocity_delta":
+        return {
+            "action": "velocity_delta",
+            "velocity_delta": int(remap.velocity_delta),
+            "target_rows": remap.target_rows,
+        }
     if remap.action == "off":
         return {"action": "off"}
     return {"action": "pitch"}
@@ -222,6 +257,15 @@ def remap_short_label(remap: KeyRemap) -> str:
         return "bend \u2193" if remap.direction == "down" else "bend \u2191"
     if remap.action == "chord_slide":
         return "Slide"
+    if remap.action == "velocity_set":
+        return f"Vel={int(remap.velocity)}"
+    if remap.action == "velocity_delta":
+        d = int(remap.velocity_delta)
+        sign = f"{_MINUS}{abs(d)}" if d < 0 else f"+{d}"
+        arrow = {"top": " \u2191", "bottom": " \u2193", "both": ""}.get(
+            remap.target_rows, ""
+        )
+        return f"Vel {sign}{arrow}"
     if remap.action == "off":
         return "OFF"
     return ""

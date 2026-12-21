@@ -203,6 +203,11 @@ class OverlaySnapshot:
     settings_overlay_always_on_top: bool = False
     settings_start_armed: bool = True
     settings_sharps_as_flats: bool = False
+    hall_hardware_ready: bool = False
+    settings_vel_mode: str = "humanize"
+    settings_vel_baseline: int = 80
+    settings_vel_sd: float = 25.0
+    settings_vel_correlation: float = 0.65
     key_remaps: tuple[tuple[int, dict[str, object]], ...] = ()
     remap_upper_semitones: int = 0
     remap_lower_semitones: int = 0

@@ -14,6 +14,10 @@ SETTINGS_DEFAULTS: dict[str, dict[str, Any]] = {
     "Expression": {
         "aftertouch": True, "channel_at": False, "deadzone": 0.4, "at_start_pct": 0, "at_end_pct": 100,
         "chord_slide_ms": 300, "space_enabled": True, "space_invert": False,
+        "hall_enabled": True,
+    },
+    "Non-HE Velocity": {
+        "mode": "humanize", "baseline": 80, "sd": 25.0, "correlation": 0.65,
     },
     "Layout": {"high_octave": 0, "low_octave": 0},
     "Remap keys": {},
@@ -60,6 +64,14 @@ def apply_settings_reset(controller: Any, panel: str | None = None) -> tuple[str
             controller.set_chord_slide_ms(d["chord_slide_ms"])
             controller.set_space_pedal_enabled(d["space_enabled"])
             controller.set_space_pedal_invert(d["space_invert"])
+            controller.set_hall_enabled(d["hall_enabled"])
+        elif name == "Non-HE Velocity":
+            controller.set_non_he_velocity_settings(
+                mode=d["mode"],
+                baseline=d["baseline"],
+                sd=d["sd"],
+                correlation=d["correlation"],
+            )
         elif name == "Layout":
             controller.set_high_row_octave_offset(d["high_octave"])
             controller.set_lower_row_octave_offset(d["low_octave"])

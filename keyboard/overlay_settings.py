@@ -82,6 +82,14 @@ class SettingsWindow:
         self._stroke_spin: Any = None
         self._space_en_var: Any = None
         self._space_inv_var: Any = None
+        self._hall_en_var: Any = None
+        self._vel_mode_var: Any = None
+        self._vel_base_var: Any = None
+        self._vel_sd_var: Any = None
+        self._vel_corr_var: Any = None
+        self._vel_base_spin: Any = None
+        self._vel_sd_spin: Any = None
+        self._vel_corr_spin: Any = None
         self._topmost_var: Any = None
         self._start_armed_var: Any = None
         self._sharps_as_flats_var: Any = None
@@ -158,10 +166,12 @@ class SettingsWindow:
         self._notebook = notebook
 
         settings_tab = tk.Frame(notebook, bg=_BG)
+        non_he_tab = tk.Frame(notebook, bg=_BG)
         remap_tab = tk.Frame(notebook, bg=_BG)
         self._settings_tab = settings_tab
         self._remap_tab = remap_tab
         notebook.add(settings_tab, text="Settings")
+        notebook.add(non_he_tab, text="Non-HE Velocity")
         notebook.add(remap_tab, text="Remap Keys")
         self._remap_panel.build_into(remap_tab)
 
@@ -231,6 +241,7 @@ class SettingsWindow:
         self._build_expression_section(body, top, add_reset_button)
         self._build_layout_section(body, add_reset_button)
         self._build_calibration_section(body, top, add_reset_button)
+        self._build_non_he_velocity_tab(non_he_tab, add_reset_button)
 
     def _build_midi_section(self, body: Any, add_reset_button: Any) -> None:
         import tkinter as tk
@@ -718,6 +729,23 @@ class SettingsWindow:
             fg=_STATUS_FG,
             selectcolor=_KEY,
         ).pack(side="left", padx=(12, 4))
+        hall_en_var = tk.IntVar(value=1)
+        self._hall_en_var = hall_en_var
+
+        def on_hall_en() -> None:
+            if self.syncing["v"]:
+                return
+            self._controller.set_hall_enabled(bool(hall_en_var.get()))
+
+        tk.Checkbutton(
+            expr_row3,
+            text="Hall Effect",
+            variable=hall_en_var,
+            command=on_hall_en,
+            bg=_BG,
+            fg=_STATUS_FG,
+            selectcolor=_KEY,
+        ).pack(side="left", padx=(12, 4))
         tk.Label(
             expr_fr,
             text=(
@@ -730,6 +758,169 @@ class SettingsWindow:
             anchor="w",
             justify="left",
         ).pack(fill="x", padx=4, pady=(4, 0))
+
+    def _build_non_he_velocity_tab(self, parent: Any, add_reset_button: Any) -> None:
+        import tkinter as tk
+        import tkinter.ttk as ttk
+
+        wrap = tk.Frame(parent, bg=_BG, padx=10, pady=10)
+        wrap.pack(fill="both", expand=True)
+        vel_fr = tk.LabelFrame(
+            wrap,
+            text="Non-HE Velocity Automation",
+            bg=_BG,
+            fg=_STATUS_FG,
+            padx=8,
+            pady=8,
+        )
+        vel_fr.pack(fill="x", pady=(0, 8))
+        add_reset_button(vel_fr, "Non-HE Velocity")
+
+        row1 = tk.Frame(vel_fr, bg=_BG)
+        row1.pack(fill="x", pady=(0, 6))
+        tk.Label(row1, text="Mode", bg=_BG, fg=_STATUS_FG).pack(side="left", padx=(4, 4))
+        vel_mode_var = tk.StringVar(value="humanize")
+        self._vel_mode_var = vel_mode_var
+        mode_box = ttk.Combobox(
+            row1,
+            textvariable=vel_mode_var,
+            values=["humanize", "fixed"],
+            state="readonly",
+            width=10,
+            style=_COMBO_STYLE,
+        )
+        mode_box.pack(side="left", padx=(0, 14))
+        _no_takefocus(mode_box)
+
+        tk.Label(row1, text="Baseline velocity", bg=_BG, fg=_STATUS_FG).pack(
+            side="left", padx=(4, 4)
+        )
+        vel_base_var = tk.StringVar(value="80")
+        self._vel_base_var = vel_base_var
+        vel_base_spin = tk.Spinbox(
+            row1,
+            from_=1,
+            to=127,
+            increment=5,
+            textvariable=vel_base_var,
+            width=5,
+            justify="center",
+            bg=_KEY,
+            fg=_CAP,
+            buttonbackground=_KEY_EDGE,
+            highlightthickness=0,
+            bd=1,
+            relief="solid",
+        )
+        vel_base_spin.pack(side="left", padx=2)
+        self._vel_base_spin = vel_base_spin
+        _no_takefocus(vel_base_spin)
+
+        row2 = tk.Frame(vel_fr, bg=_BG)
+        row2.pack(fill="x", pady=(0, 6))
+        tk.Label(row2, text="Randomness (SD)", bg=_BG, fg=_STATUS_FG).pack(
+            side="left", padx=(4, 4)
+        )
+        vel_sd_var = tk.StringVar(value="25.0")
+        self._vel_sd_var = vel_sd_var
+        vel_sd_spin = tk.Spinbox(
+            row2,
+            from_=0.0,
+            to=60.0,
+            increment=1.0,
+            format="%.1f",
+            textvariable=vel_sd_var,
+            width=6,
+            justify="center",
+            bg=_KEY,
+            fg=_CAP,
+            buttonbackground=_KEY_EDGE,
+            highlightthickness=0,
+            bd=1,
+            relief="solid",
+        )
+        vel_sd_spin.pack(side="left", padx=(0, 14))
+        self._vel_sd_spin = vel_sd_spin
+        _no_takefocus(vel_sd_spin)
+
+        tk.Label(row2, text="Correlation", bg=_BG, fg=_STATUS_FG).pack(
+            side="left", padx=(4, 4)
+        )
+        vel_corr_var = tk.StringVar(value="0.65")
+        self._vel_corr_var = vel_corr_var
+        vel_corr_spin = tk.Spinbox(
+            row2,
+            from_=0.0,
+            to=0.99,
+            increment=0.05,
+            format="%.2f",
+            textvariable=vel_corr_var,
+            width=6,
+            justify="center",
+            bg=_KEY,
+            fg=_CAP,
+            buttonbackground=_KEY_EDGE,
+            highlightthickness=0,
+            bd=1,
+            relief="solid",
+        )
+        vel_corr_spin.pack(side="left", padx=2)
+        self._vel_corr_spin = vel_corr_spin
+        _no_takefocus(vel_corr_spin)
+
+        tk.Label(
+            vel_fr,
+            text=(
+                "Used whenever Hall Effect is unchecked or no HE keyboard is connected.  "
+                "Humanize adds Gaussian spread (SD) with note-to-note correlation."
+            ),
+            bg=_BG,
+            fg=_STATUS_FG,
+            font=("Segoe UI", 8),
+            anchor="w",
+            justify="left",
+        ).pack(fill="x", padx=4, pady=(2, 0))
+
+        def on_vel_change(_event: object = None) -> None:
+            if self.syncing["v"]:
+                return
+            try:
+                base = int(vel_base_var.get())
+            except ValueError:
+                base = None
+            try:
+                sd = float(vel_sd_var.get())
+            except ValueError:
+                sd = None
+            try:
+                corr = float(vel_corr_var.get())
+            except ValueError:
+                corr = None
+            self._controller.set_non_he_velocity_settings(
+                mode=vel_mode_var.get(),
+                baseline=base,
+                sd=sd,
+                correlation=corr,
+            )
+
+        mode_box.bind("<<ComboboxSelected>>", on_vel_change)
+        for sp in (vel_base_spin, vel_sd_spin, vel_corr_spin):
+            sp.configure(command=lambda w=sp: w.after_idle(on_vel_change))
+            sp.bind("<FocusOut>", on_vel_change)
+            sp.bind("<Return>", on_vel_change)
+            sp.bind("<ButtonRelease-1>", lambda _e: parent.after_idle(on_vel_change))
+
+    @staticmethod
+    def _set_widget_tree_enabled(widget: Any, enabled: bool) -> None:
+        state = "normal" if enabled else "disabled"
+        for child in widget.winfo_children():
+            try:
+                cls = child.winfo_class()
+                if cls in ("Button", "Checkbutton", "Spinbox", "Scale", "Entry", "TCombobox"):
+                    child.configure(state="readonly" if (enabled and cls == "TCombobox") else state)
+            except Exception:
+                pass
+            SettingsWindow._set_widget_tree_enabled(child, enabled)
 
     def _build_layout_section(self, body: Any, add_reset_button: Any) -> None:
         import tkinter as tk
@@ -1394,15 +1585,15 @@ class SettingsWindow:
     def sync_from_snapshot(self, snap: OverlaySnapshot, *, armed: bool) -> None:
         if not self.is_open():
             return
-        if snap.hall_velocity:
+        he_active = bool(snap.hall_velocity and snap.hall_hardware_ready)
+        if he_active:
             self._hall_off_label.pack_forget()
-            if not self._hall_frame.winfo_ismapped():
-                self._hall_frame.pack(fill="x", pady=(0, 4))
         else:
-            if self._hall_frame.winfo_ismapped():
-                self._hall_frame.pack_forget()
             if not self._hall_off_label.winfo_ismapped():
-                self._hall_off_label.pack(fill="x", pady=(0, 4))
+                self._hall_off_label.pack(fill="x", pady=(0, 4), before=self._hall_frame)
+        if not self._hall_frame.winfo_ismapped():
+            self._hall_frame.pack(fill="x", pady=(0, 4))
+        self._set_widget_tree_enabled(self._hall_frame, he_active)
 
         try:
             focused = self._top.focus_get()
@@ -1500,6 +1691,25 @@ class SettingsWindow:
                 want_inv = 1 if snap.settings_space_pedal_invert else 0
                 if int(self._space_inv_var.get()) != want_inv:
                     self._space_inv_var.set(want_inv)
+            if self._hall_en_var is not None:
+                want_he = 1 if snap.hall_velocity else 0
+                if int(self._hall_en_var.get()) != want_he:
+                    self._hall_en_var.set(want_he)
+            if self._vel_mode_var is not None:
+                if self._vel_mode_var.get() != snap.settings_vel_mode:
+                    self._vel_mode_var.set(snap.settings_vel_mode)
+            if self._vel_base_var is not None and focused is not self._vel_base_spin:
+                want_vb = str(int(snap.settings_vel_baseline))
+                if self._vel_base_var.get() != want_vb:
+                    self._vel_base_var.set(want_vb)
+            if self._vel_sd_var is not None and focused is not self._vel_sd_spin:
+                want_vsd = f"{snap.settings_vel_sd:.1f}"
+                if self._vel_sd_var.get() != want_vsd:
+                    self._vel_sd_var.set(want_vsd)
+            if self._vel_corr_var is not None and focused is not self._vel_corr_spin:
+                want_vc = f"{snap.settings_vel_correlation:.2f}"
+                if self._vel_corr_var.get() != want_vc:
+                    self._vel_corr_var.set(want_vc)
             self._hall_scale_max = max(1, int(snap.settings_hall_scale_max))
             if self._actuation_var is not None and focused is not self._act_spin:
                 pct = int(round(100.0 * int(snap.settings_actuation_raw) / self._hall_scale_max))
