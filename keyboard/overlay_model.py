@@ -197,6 +197,7 @@ class OverlaySnapshot:
     settings_aftertouch_deadzone: float = 0.4
     settings_aftertouch_start_pct: int = 0
     settings_aftertouch_end_pct: int = 100
+    settings_chord_slide_ms: int = 300
     settings_space_pedal_enabled: bool = True
     settings_space_pedal_invert: bool = False
     settings_overlay_always_on_top: bool = False

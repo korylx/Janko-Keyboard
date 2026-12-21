@@ -11,6 +11,7 @@ VK_DELETE = 0x2E
 VK_F11 = 0x7A
 VK_F12 = 0x7B
 VK_SCROLL = 0x91
+VK_RSHIFT = 0xA1
 PROTECTED_VKS: frozenset[int] = frozenset({VK_SCROLL})
 
 
@@ -25,7 +26,7 @@ def default_key_remaps() -> dict[int, "KeyRemap"]:
     }
 
 REMAP_ACTIONS = frozenset(
-    {"pitch", "octave_shift", "sustain", "cc", "pitch_bend", "off"}
+    {"pitch", "octave_shift", "sustain", "cc", "pitch_bend", "chord_slide", "off"}
 )
 OCTAVE_SEMITONES = frozenset({-24, -12, 12, 24})
 OCTAVE_TARGET_ROWS = frozenset({"top", "bottom", "both"})
@@ -119,6 +120,9 @@ def parse_key_remap(raw: dict[str, Any] | None) -> KeyRemap | None:
             fixed_bend=fixed,
         )
 
+    if action == "chord_slide":
+        return KeyRemap(action="chord_slide")
+
     return KeyRemap(action="off")
 
 
@@ -151,6 +155,8 @@ def key_remap_to_dict(remap: KeyRemap) -> dict[str, Any]:
             "channel": remap.channel,
             "fixed_bend": bool(remap.fixed_bend),
         }
+    if remap.action == "chord_slide":
+        return {"action": "chord_slide"}
     if remap.action == "off":
         return {"action": "off"}
     return {"action": "pitch"}
@@ -214,6 +220,8 @@ def remap_short_label(remap: KeyRemap) -> str:
         return f"CC{int(remap.cc)}"
     if remap.action == "pitch_bend":
         return "bend \u2193" if remap.direction == "down" else "bend \u2191"
+    if remap.action == "chord_slide":
+        return "Slide"
     if remap.action == "off":
         return "OFF"
     return ""

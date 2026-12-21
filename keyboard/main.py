@@ -28,13 +28,53 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         action="store_true",
         help="No GUI; run the message loop in this console (Ctrl+C to quit)",
     )
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="Print detailed hook, note, and sustain debug logs",
+    )
+    parser.add_argument(
+        "--keep-console",
+        action="store_true",
+        help="Keep console attached in GUI mode for live debug output",
+    )
+    parser.add_argument(
+        "--log-file",
+        default="",
+        help="Write debug/status output to this file (cleared on launch)",
+    )
     return parser.parse_args(argv)
 
 
-def _run_console(cfg: dict) -> int:
+def _make_status_sink(
+    *, echo_stdout: bool, log_file: str
+) -> tuple[callable, object | None]:
+    handle = None
+    if log_file:
+        p = Path(log_file)
+        if not p.is_absolute():
+            p = Path(__file__).resolve().parent / p
+        p.parent.mkdir(parents=True, exist_ok=True)
+        handle = p.open("w", encoding="utf-8", buffering=1)
+
+    def _emit(line: str) -> None:
+        if echo_stdout:
+            print(line, flush=True)
+        if handle is not None:
+            try:
+                handle.write(f"{line}\n")
+                handle.flush()
+            except Exception:
+                pass
+
+    return _emit, handle
+
+
+def _run_console(cfg: dict, *, log_file: str = "") -> int:
+    emit, handle = _make_status_sink(echo_stdout=True, log_file=log_file)
     runtime = MidiRuntime(
         cfg,
-        on_status=print,
+        on_status=emit,
         use_console_ctrl_handler=True,
     )
     try:
@@ -44,6 +84,9 @@ def _run_console(cfg: dict) -> int:
         runtime.request_shutdown(reason="keyboard_interrupt")
         if not runtime.stopped:
             runtime.shutdown(reason="keyboard_interrupt")
+    finally:
+        if handle is not None:
+            handle.close()
     return 0
 
 
@@ -64,15 +107,17 @@ def _detach_console_for_gui() -> None:
         pass
 
 
-def _run_gui(cfg: dict) -> int:
+def _run_gui(cfg: dict, *, keep_console: bool = False, log_file: str = "") -> int:
     from overlay_ui import AppWindow
 
-    _detach_console_for_gui()
+    if not keep_console:
+        _detach_console_for_gui()
+    emit, handle = _make_status_sink(echo_stdout=keep_console, log_file=log_file)
     overlay_cfg = cfg.get("overlay") if isinstance(cfg.get("overlay"), dict) else {}
     runtime = MidiRuntime(
         cfg,
-        on_status=lambda _line: None,
-        use_console_ctrl_handler=False,
+        on_status=emit,
+        use_console_ctrl_handler=keep_console,
         gui_raw_keyboard=True,
     )
     runtime.start()
@@ -91,6 +136,8 @@ def _run_gui(cfg: dict) -> int:
     finally:
         runtime.request_shutdown(reason="gui_exit")
         runtime.join(timeout=8.0)
+        if handle is not None:
+            handle.close()
     return 0
 
 
@@ -105,10 +152,12 @@ def main(argv: list[str] | None = None) -> int:
 
     args = _parse_args(argv if argv is not None else sys.argv[1:])
     cfg = load_config()
+    if args.debug:
+        cfg["debug"] = True
 
     if args.console:
-        return _run_console(cfg)
-    return _run_gui(cfg)
+        return _run_console(cfg, log_file=args.log_file)
+    return _run_gui(cfg, keep_console=args.keep_console, log_file=args.log_file)
 
 
 if __name__ == "__main__":

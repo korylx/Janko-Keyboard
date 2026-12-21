@@ -71,10 +71,12 @@ class SettingsWindow:
         self._at_dz_var: Any = None
         self._at_start_var: Any = None
         self._at_end_var: Any = None
+        self._chord_slide_ms_var: Any = None
         self._cont_dz_var: Any = None
         self._at_dz_spin: Any = None
         self._at_start_spin: Any = None
         self._at_end_spin: Any = None
+        self._chord_slide_ms_spin: Any = None
         self._cont_dz_spin: Any = None
         self._act_spin: Any = None
         self._stroke_spin: Any = None
@@ -656,6 +658,45 @@ class SettingsWindow:
         at_end_spin.bind("<FocusOut>", on_at_end)
         at_end_spin.bind("<Return>", on_at_end)
         at_end_spin.bind("<ButtonRelease-1>", lambda _e: top.after_idle(on_at_end))
+
+        tk.Label(expr_row2, text="Chord slide (ms)", bg=_BG, fg=_STATUS_FG).pack(
+            side="left", padx=(12, 2)
+        )
+        chord_slide_ms_var = tk.StringVar(value="300")
+        self._chord_slide_ms_var = chord_slide_ms_var
+
+        def on_chord_slide_ms(_event: object = None) -> None:
+            if self.syncing["v"]:
+                return
+            try:
+                self._controller.set_chord_slide_ms(int(chord_slide_ms_var.get()))
+            except ValueError:
+                pass
+
+        chord_slide_ms_spin = tk.Spinbox(
+            expr_row2,
+            from_=50,
+            to=2000,
+            increment=25,
+            textvariable=chord_slide_ms_var,
+            width=5,
+            justify="center",
+            bg=_KEY,
+            fg=_CAP,
+            buttonbackground=_KEY_EDGE,
+            highlightthickness=0,
+            bd=1,
+            relief="solid",
+            command=lambda: chord_slide_ms_spin.after_idle(on_chord_slide_ms),
+        )
+        chord_slide_ms_spin.pack(side="left", padx=2)
+        self._chord_slide_ms_spin = chord_slide_ms_spin
+        _no_takefocus(chord_slide_ms_spin)
+        chord_slide_ms_spin.bind("<FocusOut>", on_chord_slide_ms)
+        chord_slide_ms_spin.bind("<Return>", on_chord_slide_ms)
+        chord_slide_ms_spin.bind(
+            "<ButtonRelease-1>", lambda _e: top.after_idle(on_chord_slide_ms)
+        )
 
         expr_row3 = tk.Frame(expr_fr, bg=_BG)
         expr_row3.pack(fill="x", pady=(4, 0))
@@ -1440,6 +1481,13 @@ class SettingsWindow:
                 want_ae = str(int(snap.settings_aftertouch_end_pct))
                 if self._at_end_var.get() != want_ae:
                     self._at_end_var.set(want_ae)
+            if (
+                self._chord_slide_ms_var is not None
+                and focused is not self._chord_slide_ms_spin
+            ):
+                want_cs = str(int(snap.settings_chord_slide_ms))
+                if self._chord_slide_ms_var.get() != want_cs:
+                    self._chord_slide_ms_var.set(want_cs)
             if self._cont_dz_var is not None and focused is not self._cont_dz_spin:
                 want_cdz = f"{snap.continuous_deadzone:.2f}"
                 if self._cont_dz_var.get() != want_cdz:

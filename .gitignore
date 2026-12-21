@@ -14,3 +14,6 @@ LinearQwertyMidi-setup.exe
 .venv/
 node_modules/
 keyboard/todo.txt
+keyboard/logs/
+keyboard/AGENTS.md
+keyboard/MPEChordSlide.md

@@ -10,6 +10,8 @@ APP_MODULES: tuple[str, ...] = (
     "overlay_settings",
     "overlay_model",
     "key_remaps",
+    "remap_presets",
+    "mpe_chord_slide",
     "hook_modifiers",
     "hook",
     "keymap",

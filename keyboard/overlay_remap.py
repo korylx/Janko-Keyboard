@@ -9,7 +9,14 @@ from key_remaps import (
     is_protected_vk,
     key_remap_to_dict,
     parse_key_remap,
+    parse_key_remaps_config,
     remap_short_label,
+)
+from remap_presets import (
+    BUILTIN_PRESET_DEFAULT,
+    list_remap_preset_names,
+    load_remap_preset,
+    save_remap_preset,
 )
 from overlay_model import (
     KEYS,
@@ -51,6 +58,7 @@ _ACTION_CHOICES: tuple[tuple[str, str], ...] = (
     ("sustain", "Sustain"),
     ("cc", "MIDI CC (HE)"),
     ("pitch_bend", "Pitch Bend (HE)"),
+    ("chord_slide", "MPE Chord Slide"),
     ("off", "Off (Disabled)"),
 )
 _ACTION_LABEL_BY_ID = dict(_ACTION_CHOICES)
@@ -86,7 +94,7 @@ def remap_fill_and_edge(remap: KeyRemap | None) -> tuple[str, str]:
         return _KEY, _KEY_EDGE
     if remap.action in ("cc", "pitch_bend"):
         return _REMAP_MIDI_FILL, _REMAP_MIDI_EDGE
-    if remap.action in ("octave_shift", "sustain"):
+    if remap.action in ("octave_shift", "sustain", "chord_slide"):
         return _REMAP_META_FILL, _REMAP_META_EDGE
     if remap.action == "off":
         return _REMAP_OFF_FILL, _REMAP_OFF_EDGE
@@ -106,6 +114,8 @@ class KeyRemapPanel:
         self._last_sig: Any = None
 
         self._header_var: Any = None
+        self._preset_var: Any = None
+        self._preset_box: Any = None
         self._action_var: Any = None
         self._oct_row_var: Any = None
         self._sus_row_var: Any = None
@@ -166,6 +176,34 @@ class KeyRemapPanel:
             tk.Label(leg, text=text, bg=_BG, fg=_STATUS_FG, font=("Segoe UI", 8)).pack(
                 side="left", padx=(0, 12)
             )
+
+        preset_row = tk.Frame(top, bg=_BG, padx=10, pady=4)
+        preset_row.pack(fill="x")
+        tk.Label(preset_row, text="Preset:", bg=_BG, fg=_STATUS_FG).pack(
+            side="left", padx=(0, 6)
+        )
+        preset_names = list_remap_preset_names()
+        self._preset_var = tk.StringVar(value=BUILTIN_PRESET_DEFAULT)
+        preset_box = ttk.Combobox(
+            preset_row,
+            textvariable=self._preset_var,
+            values=preset_names,
+            state="readonly",
+            width=26,
+        )
+        preset_box.pack(side="left", padx=(0, 8))
+        self._preset_box = preset_box
+        _attach_overlay_combobox(preset_box, list_rows=max(4, min(10, len(preset_names))))
+        _no_takefocus(preset_box)
+        preset_box.bind("<<ComboboxSelected>>", lambda _e: self._on_select_preset())
+        tk.Button(
+            preset_row,
+            text="Create Preset...",
+            command=self._on_create_preset,
+            bg=_KEY,
+            fg=_CAP,
+            activebackground=_KEY_EDGE,
+        ).pack(side="left", padx=4)
 
         # Keyboard Map Canvas
         canvas = tk.Canvas(top, bg=_BG, highlightthickness=0)
@@ -470,6 +508,39 @@ class KeyRemapPanel:
         self._controller.reset_default_key_remaps()
         self._select_key(self._selected_vk)
 
+    def _on_select_preset(self) -> None:
+        if self._preset_var is None:
+            return
+        name = self._preset_var.get().strip()
+        if not name:
+            return
+        try:
+            remaps = load_remap_preset(name)
+        except Exception:
+            return
+        self._controller.apply_key_remaps(remaps)
+        self._select_key(self._selected_vk)
+
+    def _on_create_preset(self) -> None:
+        import tkinter.messagebox as mb
+        import tkinter.simpledialog as sd
+
+        name = sd.askstring("Create Preset", "Preset name:", parent=self._top)
+        if not name or not name.strip():
+            return
+        try:
+            snap = self._controller.overlay_snapshot()
+            remaps = parse_key_remaps_config(dict(snap.key_remaps))
+            save_remap_preset(name, remaps)
+        except Exception as exc:
+            mb.showerror("Preset Error", str(exc), parent=self._top)
+            return
+        names = list_remap_preset_names()
+        if self._preset_box is not None:
+            self._preset_box.configure(values=names)
+        if self._preset_var is not None:
+            self._preset_var.set(name.strip())
+
     @staticmethod
     def _parse_channel_ui(val: str) -> int | None:
         if val.strip().lower() == "auto":
@@ -534,6 +605,11 @@ class KeyRemapPanel:
                     "channel": ch,
                     "fixed_bend": fixed,
                 },
+            )
+            return
+        if aid == "chord_slide":
+            self._controller.set_key_remap(
+                self._selected_vk, {"action": "chord_slide"}
             )
             return
         if aid == "off":

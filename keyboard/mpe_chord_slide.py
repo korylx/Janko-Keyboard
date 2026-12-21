@@ -1,0 +1,158 @@
+"""MPE chord-to-chord legato pitch-bend slide engine."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Callable
+
+
+def semitones_to_pb(semitones: float, pb_range: float = 48.0) -> int:
+    """Convert signed semitone offset to 14-bit MIDI pitch bend (0..16383)."""
+    if pb_range <= 0:
+        return 8192
+    raw = round((float(semitones) * 8192.0 / float(pb_range)) + 8192.0)
+    return max(0, min(16383, int(raw)))
+
+
+def he_slide_progress(raw: int, bottom_threshold: int, top_threshold: int) -> float:
+    """Map HE raw ADC to slide progress ``0.0`` (bottom) -> ``1.0`` (released)."""
+    top = max(0, int(top_threshold))
+    bot = max(top + 1, int(bottom_threshold))
+    r = int(raw)
+    if r >= bot:
+        return 0.0
+    if r <= top:
+        return 1.0
+    return max(0.0, min(1.0, (bot - r) / float(bot - top)))
+
+
+def he_bottom_threshold(scale_max: int, top_threshold: int) -> int:
+    """Return full-press threshold with ~5% bottom plateau (min 20 raw units)."""
+    scale = max(1, int(scale_max))
+    margin = max(20, int(round(scale * 0.05)))
+    return max(int(top_threshold) + 1, scale - margin)
+
+
+@dataclass(frozen=True)
+class OriginVoice:
+    key: tuple[int, int]
+    note: int
+    channel: int
+    current_bend_st: float = 0.0
+
+    @property
+    def effective_note(self) -> float:
+        return float(self.note) + float(self.current_bend_st)
+
+
+@dataclass
+class TargetKey:
+    key: tuple[int, int]
+    note: int
+    velocity: int
+    held: bool = True
+
+
+@dataclass
+class SlideVoice:
+    origin_key: tuple[int, int] | None
+    target_key: tuple[int, int]
+    sounding_note: int
+    channel: int
+    start_bend_st: float
+    end_bend_st: float
+    is_branch: bool = False
+    alloc_key: tuple[int, int] = (0, 0)
+    released: bool = False
+    last_pb: int = 8192
+
+    def bend_at(self, t: float) -> float:
+        return self.start_bend_st + (self.end_bend_st - self.start_bend_st) * t
+
+
+def build_slide_voices(
+    origin: list[OriginVoice],
+    targets: list[TargetKey],
+    alloc_branch_channel: Callable[[tuple[int, int], int], tuple[int, tuple[int, int]]],
+) -> list[SlideVoice]:
+    """Map sorted origin voices to sorted target keys with branching/converging.
+
+    - Equal counts (m == n): 1-to-1 origin[i] -> target[i]
+    - Branching (n > m): origin[m-1] stays legato -> target[m-1]; extra target[m..]
+      spawn pre-bent voices sounding target[i].note bent back to origin[m-1].note
+    - Converging (m > n): extra origin[n..] bend toward target[n-1].note
+    """
+    if not origin or not targets:
+        return []
+    orig_sorted = sorted(origin, key=lambda v: (v.effective_note, v.key))
+    targ_sorted = sorted(targets, key=lambda v: (v.note, v.key))
+    m = len(orig_sorted)
+    n = len(targ_sorted)
+    voices: list[SlideVoice] = []
+
+    common = min(m, n)
+    for i in range(common):
+        o = orig_sorted[i]
+        t = targ_sorted[i]
+        voices.append(
+            SlideVoice(
+                origin_key=o.key,
+                target_key=t.key,
+                sounding_note=o.note,
+                channel=o.channel,
+                start_bend_st=float(o.current_bend_st),
+                end_bend_st=float(t.note - o.note),
+                is_branch=False,
+                alloc_key=o.key,
+            )
+        )
+
+    if n > m:
+        top_o = orig_sorted[m - 1]
+        for i in range(m, n):
+            t = targ_sorted[i]
+            ch, alloc_key = alloc_branch_channel(t.key, i)
+            voices.append(
+                SlideVoice(
+                    origin_key=None,
+                    target_key=t.key,
+                    sounding_note=t.note,
+                    channel=ch,
+                    start_bend_st=float(top_o.effective_note - t.note),
+                    end_bend_st=0.0,
+                    is_branch=True,
+                    alloc_key=alloc_key,
+                )
+            )
+    elif m > n:
+        top_t = targ_sorted[n - 1]
+        for i in range(n, m):
+            o = orig_sorted[i]
+            voices.append(
+                SlideVoice(
+                    origin_key=o.key,
+                    target_key=top_t.key,
+                    sounding_note=o.note,
+                    channel=o.channel,
+                    start_bend_st=float(o.current_bend_st),
+                    end_bend_st=float(top_t.note - o.note),
+                    is_branch=False,
+                    alloc_key=o.key,
+                )
+            )
+
+    return voices
+
+
+@dataclass
+class MpeChordSlideSession:
+    """Tracks an active chord-to-chord MPE pitch-bend transition."""
+
+    origin: list[OriginVoice] = field(default_factory=list)
+    targets: dict[tuple[int, int], TargetKey] = field(default_factory=dict)
+    voices: list[SlideVoice] = field(default_factory=list)
+    started: bool = False
+    timed_active: bool = False
+    timed_t0: float = 0.0
+    timed_duration_s: float = 0.3
+    progress: float = 0.0

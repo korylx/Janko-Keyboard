@@ -14,6 +14,15 @@ from pathlib import Path
 from typing import Any, Callable, Literal
 
 from aftertouch_channel import MpeChannelAllocator, last_held_key_in_order
+from mpe_chord_slide import (
+    MpeChordSlideSession,
+    OriginVoice,
+    TargetKey,
+    build_slide_voices,
+    he_bottom_threshold,
+    he_slide_progress,
+    semitones_to_pb,
+)
 from key_remaps import (
     KeyRemap,
     default_key_remaps,
@@ -200,6 +209,8 @@ class KeyboardController:
         channel_high_rows: int = 1,
         space_sustain_both: bool = True,
         mpe: bool = False,
+        chord_slide_ms: int = 300,
+        mpe_pb_range: float = 48.0,
         hall_analog: Any | None = None,
         hall_effect: dict | None = None,
         aftertouch: dict | None = None,
@@ -326,6 +337,9 @@ class KeyboardController:
         self._remap_pitch_by_vk: dict[int, _HallPitchBinding] = {}
         self._remap_sustain_low = False
         self._remap_sustain_high = False
+        self._chord_slide_vks: set[int] = set()
+        self._chord_slide_down = False
+        self._chord_slide_he_latched_vk: int | None = None
         self._rebuild_remap_bindings()
         self._last_aftertouch: dict[tuple[int, int], int] = {}
         self._aftertouch_stroke: dict[tuple[int, int], _AftertouchStroke] = {}
@@ -338,7 +352,7 @@ class KeyboardController:
 
         self.enabled = bool(start_armed)
         self._gui_raw_keyboard = bool(gui_raw_keyboard)
-        self._key_ingest_last: dict[tuple[int, bool], float] = {}
+        self._key_ingest_last: dict[tuple[int, bool], tuple[float, bool]] = {}
         self._high_row_octave_offset = 0
         self._lower_row_octave_offset = 0
         self._f_hold: dict[int, bool] = {vk: False for vk in range(VK_F1, VK_F12 + 1)}
@@ -371,6 +385,14 @@ class KeyboardController:
         self.space_sustain_both = bool(space_sustain_both)
         self.mpe = bool(mpe)
         self._mpe = MpeChannelAllocator()
+        self._chord_slide_ms = max(50, min(2000, int(chord_slide_ms)))
+        self._mpe_pb_range = max(1.0, min(96.0, float(mpe_pb_range)))
+        self._slide_session: MpeChordSlideSession | None = None
+        self._converged_voices: dict[
+            tuple[int, int], list[tuple[int, int, tuple[int, int]]]
+        ] = {}
+        self._voice_bend_st: dict[tuple[int, int], float] = {}
+        self._slide_alloc_seq = 0
         self._sync_midi_channel_list()
         self._raw = None
         self._last_toggle = 0.0
@@ -694,6 +716,14 @@ class KeyboardController:
             at["channel_at"] = bool(enabled)
             self._persist_config()
 
+    def set_chord_slide_ms(self, ms: int) -> None:
+        val = max(50, min(2000, int(ms)))
+        with self._lock:
+            self._chord_slide_ms = val
+        if self._config_ref is not None:
+            self._config_ref["chord_slide_ms"] = val
+            self._persist_config()
+
     def set_aftertouch_deadzone(self, deadzone: float) -> None:
         dz = max(0.0, min(0.9, float(deadzone)))
         vel_block = dict(self._hall_vel_block)
@@ -792,6 +822,9 @@ class KeyboardController:
             self._hall_pitch_poll_order = [b for b in self._hall_pitch_poll_order if id(b) not in old_pb_ids]
         self._remap_cc_by_vk.clear()
         self._remap_pitch_by_vk.clear()
+        self._chord_slide_vks.clear()
+        self._chord_slide_down = False
+        self._chord_slide_he_latched_vk = None
         vel_block = dict(self._hall_vel_block)
         curve = TravelCurve.from_dict({**vel_block, "deadzone": self._continuous_deadzone})
         dz_raw = max(0, self._hall_rest_raw + 6)
@@ -823,6 +856,8 @@ class KeyboardController:
                 self._remap_pitch_by_vk[vk] = bp
                 self._hall_pitch_bindings.append(bp)
                 self._hall_pitch_poll_order.append(bp)
+            elif remap.action == "chord_slide":
+                self._chord_slide_vks.add(vk)
         if self._space_default_cc_binding is not None and VK_SPACE not in self._key_remaps:
             self._hall_cc_bindings.append(self._space_default_cc_binding)
         elif self._space_default_cc_binding is not None:
@@ -836,9 +871,12 @@ class KeyboardController:
     def _sync_remap_sustain(self) -> None:
         want_low = False
         want_high = False
+        hall_ready = self._hall_reader_ready()
         for vk in self._remapped_down_vks:
             remap = self._key_remaps.get(vk)
-            if remap is None or remap.action != "sustain" or remap.sustain_mode != "binary":
+            if remap is None or remap.action != "sustain":
+                continue
+            if remap.sustain_mode != "binary" and hall_ready:
                 continue
             if remap.target_rows in ("both", "low"):
                 want_low = True
@@ -875,6 +913,10 @@ class KeyboardController:
             if b is not None:
                 self._send_hall_cc_value(b, 0 if is_up else 127)
             return True
+        if remap.action == "chord_slide":
+            if not (self._hall_uses_raw_note_on() and self._hall_reader_ready()):
+                self._handle_chord_slide_binary(vk, is_up)
+            return True
         if remap.action == "pitch_bend":
             if self._hall_reader_ready() and vk in self._remap_pitch_by_vk:
                 return self._handle_hall_pitch(vk, is_up)
@@ -890,6 +932,322 @@ class KeyboardController:
                     self._last_pitch = pitch
                     bp.last_pitch = pitch
             return True
+        return True
+
+    def _release_converged_voices(
+        self, key: tuple[int, int], *, ignore_runtime_error: bool = False
+    ) -> None:
+        extras = self._converged_voices.pop(key, ())
+        for note, ch, alloc_key in extras:
+            self._voice_bend_st.pop(alloc_key, None)
+            try:
+                self.midi.note_off(note, channel=ch)
+                if self.mpe:
+                    self.midi.pitch_bend(8192, ch)
+                    if self._mpe.release(alloc_key) is not None:
+                        self.midi.channel_aftertouch(0, ch)
+            except RuntimeError:
+                if self.mpe:
+                    self._mpe.release(alloc_key)
+                if not ignore_runtime_error:
+                    raise
+
+    def _abort_chord_slide_silence(self) -> None:
+        sess = self._slide_session
+        self._slide_session = None
+        if sess is None:
+            return
+        if sess.voices:
+            for v in sess.voices:
+                if v.released:
+                    continue
+                try:
+                    self.midi.note_off(v.sounding_note, channel=v.channel)
+                    self.midi.pitch_bend(8192, v.channel)
+                    if self._mpe.release(v.alloc_key) is not None:
+                        self.midi.channel_aftertouch(0, v.channel)
+                except RuntimeError:
+                    self._mpe.release(v.alloc_key)
+        else:
+            for o in sess.origin:
+                try:
+                    self.midi.note_off(o.note, channel=o.channel)
+                    self.midi.pitch_bend(8192, o.channel)
+                    if self._mpe.release(o.key) is not None:
+                        self.midi.channel_aftertouch(0, o.channel)
+                except RuntimeError:
+                    self._mpe.release(o.key)
+
+    def _next_slide_alloc_key(self, vk: int) -> tuple[int, int]:
+        self._slide_alloc_seq += 1
+        return (-2000 - self._slide_alloc_seq, int(vk))
+
+    def _alloc_slide_branch_channel(
+        self, target_key: tuple[int, int], _index: int
+    ) -> tuple[int, tuple[int, int]]:
+        alloc_key = self._next_slide_alloc_key(target_key[1])
+        ch, evicted = self._mpe.allocate(alloc_key)
+        if evicted is not None:
+            old_note = self._held_notes.pop(evicted, None)
+            if old_note is not None:
+                self.midi.note_off(old_note, channel=ch)
+            old_sus = self._sustained.pop(evicted, None)
+            if old_sus is not None:
+                self.midi.note_off(old_sus, channel=ch)
+        return ch, alloc_key
+
+    def _start_chord_slide_session(self) -> None:
+        sess = self._slide_session
+        if sess is None or sess.started or not sess.targets:
+            return
+        voices = build_slide_voices(
+            sess.origin,
+            list(sess.targets.values()),
+            self._alloc_slide_branch_channel,
+        )
+        sess.voices = voices
+        sess.started = True
+        if self.debug:
+            self.on_status(
+                f"  slide-start origin={[(o.note, o.channel, round(o.current_bend_st, 2)) for o in sess.origin]} "
+                f"targets={[t.note for t in sess.targets.values()]}"
+            )
+        for v in voices:
+            if v.is_branch:
+                pb = semitones_to_pb(v.start_bend_st, self._mpe_pb_range)
+                self.midi.channel_aftertouch(0, v.channel)
+                self.midi.pitch_bend(pb, v.channel)
+                v.last_pb = pb
+                t_obj = sess.targets.get(v.target_key)
+                vel = t_obj.velocity if t_obj is not None else 80
+                self.midi.note_on(v.sounding_note, vel, v.channel)
+
+    def _apply_chord_slide_progress(self, t: float) -> None:
+        sess = self._slide_session
+        if sess is None or not sess.started:
+            return
+        clamped = max(0.0, min(1.0, float(t)))
+        sess.progress = clamped
+        for v in sess.voices:
+            if v.released:
+                continue
+            pb = semitones_to_pb(v.bend_at(clamped), self._mpe_pb_range)
+            if pb != v.last_pb:
+                self.midi.pitch_bend(pb, v.channel)
+                v.last_pb = pb
+
+    def _finish_chord_slide_session(self, *, progress: float = 1.0) -> None:
+        sess = self._slide_session
+        self._slide_session = None
+        if sess is None:
+            return
+        clamped = max(0.0, min(1.0, float(progress)))
+        if self.debug:
+            self.on_status(
+                f"  slide-finish progress={clamped:.2f} voices={[(v.sounding_note, v.channel, round(v.bend_at(clamped), 2), v.released) for v in sess.voices]}"
+            )
+        for v in sess.voices:
+            if v.released:
+                continue
+            bend_st = v.bend_at(clamped)
+            pb = semitones_to_pb(bend_st, self._mpe_pb_range)
+            if pb != v.last_pb:
+                self.midi.pitch_bend(pb, v.channel)
+                v.last_pb = pb
+            t_obj = sess.targets.get(v.target_key)
+            held = bool(t_obj is not None and t_obj.held)
+            sustained = (
+                not held
+                and self._sustain_active_for_vk(v.target_key[1], v.target_key[0])
+            )
+            if not held and not sustained:
+                self.midi.note_off(v.sounding_note, channel=v.channel)
+                self.midi.pitch_bend(8192, v.channel)
+                self._voice_bend_st.pop(v.alloc_key, None)
+                if self._mpe.release(v.alloc_key) is not None:
+                    self.midi.channel_aftertouch(0, v.channel)
+                continue
+            dest = self._held_notes if held else self._sustained
+            if (
+                v.target_key not in dest
+                and v.target_key not in self._held_notes
+                and v.target_key not in self._sustained
+                and self._mpe.channel_for(v.target_key) is None
+            ):
+                self._mpe.reassign(v.alloc_key, v.target_key)
+                dest[v.target_key] = v.sounding_note
+                if abs(bend_st) > 1e-6:
+                    self._voice_bend_st[v.target_key] = bend_st
+                else:
+                    self._voice_bend_st.pop(v.target_key, None)
+                if held:
+                    self._arm_aftertouch_stroke(v.target_key[1], v.target_key)
+            else:
+                self._converged_voices.setdefault(v.target_key, []).append(
+                    (v.sounding_note, v.channel, v.alloc_key)
+                )
+                if abs(bend_st) > 1e-6:
+                    self._voice_bend_st[v.alloc_key] = bend_st
+                else:
+                    self._voice_bend_st.pop(v.alloc_key, None)
+
+    def _run_timed_chord_slide(self, sess: MpeChordSlideSession) -> None:
+        while True:
+            time.sleep(1.0 / 120.0)
+            with self._lock:
+                if self._slide_session is not sess or not sess.timed_active:
+                    return
+                elapsed = time.monotonic() - sess.timed_t0
+                t = min(1.0, elapsed / max(0.01, sess.timed_duration_s))
+                self._apply_chord_slide_progress(t)
+                if t >= 1.0:
+                    sess.timed_active = False
+                    self._finish_chord_slide_session()
+                    return
+
+    def _handle_chord_slide_binary(self, vk: int, is_up: bool) -> None:
+        if not is_up:
+            if self.mpe:
+                sess = self._slide_session
+                if sess is not None and sess.timed_active:
+                    sess.timed_active = False
+                    self._finish_chord_slide_session(progress=sess.progress)
+                self._chord_slide_down = True
+            return
+        if not (self._remapped_down_vks & self._chord_slide_vks):
+            self._chord_slide_down = False
+        sess = self._slide_session
+        if sess is not None and sess.targets and not sess.started:
+            self._start_chord_slide_session()
+            sess.timed_active = True
+            sess.timed_t0 = time.monotonic()
+            threading.Thread(
+                target=self._run_timed_chord_slide, args=(sess,), daemon=True
+            ).start()
+        elif sess is None:
+            self._flush_sustained_without_active_pedal()
+
+    def _poll_chord_slide_he(self) -> None:
+        if not self.mpe or not self._chord_slide_vks or not self._hall_reader_ready():
+            return
+        scale = self._hall_analog.travel_scale_max()
+        rel = self._effective_release_raw()
+        bot = he_bottom_threshold(scale, rel)
+        if not self._chord_slide_down:
+            for vk in self._chord_slide_vks:
+                _t, raw, slot = self._hall_analog.read_travel_detail(vk)
+                if slot >= 0 and raw >= bot:
+                    self._chord_slide_down = True
+                    self._chord_slide_he_latched_vk = vk
+                    break
+            return
+        vk = self._chord_slide_he_latched_vk
+        if vk is None or vk not in self._chord_slide_vks:
+            self._chord_slide_down = False
+            self._chord_slide_he_latched_vk = None
+            return
+        _t, raw, slot = self._hall_analog.read_travel_detail(vk)
+        if slot < 0:
+            return
+        t = he_slide_progress(raw, bot, rel)
+        sess = self._slide_session
+        if sess is not None:
+            if not sess.started and t > 0.0 and sess.targets:
+                self._start_chord_slide_session()
+            if sess.started:
+                self._apply_chord_slide_progress(t)
+                if t >= 1.0:
+                    self._finish_chord_slide_session()
+                    self._chord_slide_down = False
+                    self._chord_slide_he_latched_vk = None
+        elif raw <= rel:
+            self._chord_slide_down = False
+            self._chord_slide_he_latched_vk = None
+            self._flush_sustained_without_active_pedal()
+
+    def _try_chord_slide_target_note_on(
+        self, vk: int, device: int, note: int, vel: int
+    ) -> bool:
+        if not self.mpe or not self._chord_slide_down:
+            return False
+        if self._slide_session is None:
+            if self._held_notes or not self._sustained:
+                return False
+            origin: list[OriginVoice] = []
+            for okey, onote in list(self._sustained.items()):
+                och = self._channel_for_key(okey)
+                self._sustained.pop(okey, None)
+                obend = self._voice_bend_st.pop(okey, 0.0)
+                slide_key = self._next_slide_alloc_key(okey[1])
+                self._mpe.reassign(okey, slide_key)
+                origin.append(
+                    OriginVoice(
+                        key=slide_key,
+                        note=onote,
+                        channel=och,
+                        current_bend_st=obend,
+                    )
+                )
+                for cnote, cch, calloc in self._converged_voices.pop(okey, ()):
+                    cbend = self._voice_bend_st.pop(calloc, 0.0)
+                    slide_ckey = self._next_slide_alloc_key(okey[1])
+                    self._mpe.reassign(calloc, slide_ckey)
+                    origin.append(
+                        OriginVoice(
+                            key=slide_ckey,
+                            note=cnote,
+                            channel=cch,
+                            current_bend_st=cbend,
+                        )
+                    )
+            self._slide_session = MpeChordSlideSession(
+                origin=origin,
+                timed_duration_s=self._chord_slide_ms / 1000.0,
+            )
+        if self._slide_session.started:
+            return True
+        key = (device, vk)
+        self._slide_session.targets[key] = TargetKey(
+            key=key, note=note, velocity=vel, held=True
+        )
+        return True
+
+    def _try_chord_slide_target_note_off(self, vk: int, device: int) -> bool:
+        sess = self._slide_session
+        if sess is None:
+            return False
+        key = (device, vk)
+        t_obj = sess.targets.get(key)
+        if t_obj is None:
+            return False
+        t_obj.held = False
+        if not sess.started:
+            sess.targets.pop(key, None)
+            if not sess.targets:
+                for idx, o in enumerate(sess.origin):
+                    orig_real = (0, o.key[1])
+                    if idx == 0 or orig_real not in self._sustained:
+                        self._mpe.reassign(o.key, orig_real)
+                        self._sustained[orig_real] = o.note
+                        if abs(o.current_bend_st) > 1e-6:
+                            self._voice_bend_st[orig_real] = o.current_bend_st
+                    else:
+                        self._converged_voices.setdefault(orig_real, []).append(
+                            (o.note, o.channel, o.key)
+                        )
+                        if abs(o.current_bend_st) > 1e-6:
+                            self._voice_bend_st[o.key] = o.current_bend_st
+                self._slide_session = None
+            return True
+        if not self._sustain_active_for_vk(vk, device):
+            for v in sess.voices:
+                if v.target_key == key and not v.released:
+                    v.released = True
+                    self.midi.note_off(v.sounding_note, channel=v.channel)
+                    self.midi.pitch_bend(8192, v.channel)
+                    self._voice_bend_st.pop(v.alloc_key, None)
+                    if self._mpe.release(v.alloc_key) is not None:
+                        self.midi.channel_aftertouch(0, v.channel)
         return True
 
     def set_key_remap(self, vk: int, raw: dict[str, Any] | None) -> None:
@@ -916,6 +1274,19 @@ class KeyboardController:
             self._rebuild_remap_bindings()
         if self._config_ref is not None:
             self._config_ref["key_remaps"] = {}
+            self._persist_config()
+        self.request_scale_light_refresh(force=True)
+
+    def apply_key_remaps(self, remaps: dict[int, KeyRemap]) -> None:
+        with self._lock:
+            for vk in list(self._key_remaps):
+                self._release_remap_key_state(vk)
+            self._key_remaps = {
+                int(k): v for k, v in remaps.items() if not is_protected_vk(k)
+            }
+            self._rebuild_remap_bindings()
+        if self._config_ref is not None:
+            self._config_ref["key_remaps"] = key_remaps_to_config(self._key_remaps)
             self._persist_config()
         self.request_scale_light_refresh(force=True)
 
@@ -1089,6 +1460,7 @@ class KeyboardController:
             self._poll_hall_cc()
             self._sync_space_sustain_latch()
         self._poll_hall_pitch()
+        self._poll_chord_slide_he()
         if self._hall_log and self._hall_enabled:
             self._log_hall_samples()
 
@@ -1110,7 +1482,11 @@ class KeyboardController:
         now = time.monotonic()
         confirm = self._hall_release_confirm_s
         rel = self._effective_release_raw()
-        for key in list(self._held_notes.keys()):
+        for key in list(self._held_notes.keys()) + (
+            [k for k, t in self._slide_session.targets.items() if t.held]
+            if self._slide_session is not None
+            else []
+        ):
             dev, vk = key
             _travel, raw, slot = self._hall_analog.read_travel_detail(vk)
             if slot < 0:
@@ -1131,6 +1507,8 @@ class KeyboardController:
         key = (device, vk)
         if key not in self._sustained:
             return False
+        if self._try_chord_slide_target_note_on(vk, device, self._sustained[key], 80):
+            return True
         self._held_notes[key] = self._sustained.pop(key)
         if self._hall_analog is not None and self._hall_enabled:
             self._hall_analog.set_key_pressed(vk, True)
@@ -1148,17 +1526,21 @@ class KeyboardController:
 
     def _note_off_key(
         self, key: tuple[int, int], note: int, *, ignore_runtime_error: bool = False
-    ) -> None:
+    ) -> int:
         ch = self._channel_for_key(key)
+        self._voice_bend_st.pop(key, None)
         try:
             self.midi.note_off(note, channel=ch)
-            if self.mpe and self._mpe.release(key) is not None:
-                self.midi.channel_aftertouch(0, ch)
+            if self.mpe:
+                self.midi.pitch_bend(8192, ch)
+                if self._mpe.release(key) is not None:
+                    self.midi.channel_aftertouch(0, ch)
         except RuntimeError:
             if self.mpe:
                 self._mpe.release(key)
             if not ignore_runtime_error:
                 raise
+        return ch
 
     def _emit_new_note_on(
         self,
@@ -1170,6 +1552,10 @@ class KeyboardController:
         discard_rearm: bool = False,
     ) -> None:
         key = (device, vk)
+        if self._try_chord_slide_target_note_on(vk, device, note, vel):
+            if discard_rearm:
+                self._hall_rearmed.discard(key)
+            return
         if self.mpe:
             ch, evicted = self._mpe.allocate(key)
             if evicted is not None:
@@ -1193,7 +1579,7 @@ class KeyboardController:
             self._hall_rearmed.discard(key)
         if self.debug:
             self.on_status(
-                f"  note-on {note} vel={vel} held={list(self._held_notes.values())}"
+                f"  note-on {note} ch={ch} vel={vel} held={list(self._held_notes.values())}"
             )
 
     def _hall_raw_note_edge(self, vk: int, device: int) -> None:
@@ -1204,6 +1590,8 @@ class KeyboardController:
         if raw <= self._effective_release_raw():
             self._hall_rearmed.add(key)
         if key in self._held_notes:
+            return True
+        if self._slide_session is not None and key in self._slide_session.targets and self._slide_session.targets[key].held:
             return
         if key not in self._hall_rearmed:
             return
@@ -1228,6 +1616,8 @@ class KeyboardController:
         key = (device, vk)
         if self._hall_analog is not None:
             self._hall_analog.set_key_pressed(vk, False)
+        if self._try_chord_slide_target_note_off(vk, device):
+            return
         note = self._held_notes.pop(key, None)
         self._last_aftertouch.pop(key, None)
         self._aftertouch_stroke.pop(key, None)
@@ -1235,13 +1625,17 @@ class KeyboardController:
             self._aftertouch_note_released(vk, device)
         if note is None:
             return
-        if not self.dual_channel and self._pedal_for_vk(vk):
+        if (self.mpe or not self.dual_channel) and self._pedal_for_vk(vk):
             self._sustained[key] = note
+            if self.debug:
+                extra = f" raw={raw}" if raw is not None else ""
+                self.on_status(f"  sustain-hold {note} ch={self._channel_for_key(key)}{extra}")
         else:
-            self._note_off_key(key, note)
-        if self.debug:
-            extra = f" raw={raw}" if raw is not None else ""
-            self.on_status(f"  note-off {note}{extra}")
+            ch = self._note_off_key(key, note)
+            self._release_converged_voices(key)
+            if self.debug:
+                extra = f" raw={raw}" if raw is not None else ""
+                self.on_status(f"  note-off {note} ch={ch}{extra}")
 
     def _log_hall_samples(self) -> None:
         now = time.perf_counter()
@@ -1439,11 +1833,18 @@ class KeyboardController:
                 self.midi.sustain(False, self._space_sustain_channel())
         except RuntimeError:
             pass
+        self._abort_chord_slide_silence()
         for key, note in list(self._sustained.items()):
             self._note_off_key(key, note, ignore_runtime_error=True)
+            self._release_converged_voices(key, ignore_runtime_error=True)
+        for key in list(self._converged_voices):
+            self._release_converged_voices(key, ignore_runtime_error=True)
         self._sustained.clear()
         self._held_notes.clear()
         self._mpe.clear()
+        self._voice_bend_st.clear()
+        self._chord_slide_down = False
+        self._chord_slide_he_latched_vk = None
         self._last_aftertouch.clear()
         self._aftertouch_stroke.clear()
         self._aftertouch_key_order.clear()
@@ -1843,20 +2244,26 @@ class KeyboardController:
         self.midi.sustain(down, self.channel_high_rows)
 
     def _pedal_for_vk(self, vk: int) -> bool:
+        if self.mpe and (self._chord_slide_down or self._space_midi_sustain_active()):
+            return True
         if vk in LOW_ROW_VKS:
             return self._pedal_low
         if vk in HIGH_ROW_VKS:
             return self._pedal_high
-        return False
+        return self._pedal_low and self._pedal_high
 
     def _sustain_active_for_vk(self, vk: int, device: int = 0) -> bool:
         """Whether sustain CC (or split pedal) would keep this key's channel ringing."""
-        if not self.dual_channel:
+        if self._chord_slide_down and self.mpe:
+            return True
+        if self.mpe or not self.dual_channel:
             if vk in LOW_ROW_VKS and self._pedal_low:
                 return True
             if vk in HIGH_ROW_VKS and self._pedal_high:
                 return True
-            return self._space_on_channel(self._channel_for_vk(vk, device))
+            if vk not in LOW_ROW_VKS and vk not in HIGH_ROW_VKS and self._pedal_low and self._pedal_high:
+                return True
+            return self._space_on_channel(self._space_sustain_channel())
         if vk in LOW_ROW_VKS:
             return self._pedal_low or self._space_on_channel(self.midi.channel)
         if vk in HIGH_ROW_VKS:
@@ -1881,6 +2288,7 @@ class KeyboardController:
                 continue
             note = self._sustained.pop(key)
             self._note_off_key(key, note)
+            self._release_converged_voices(key)
 
     def _sync_space_sustain_latch(self) -> None:
         """On sustain disengage, flush ghost _sustained."""
@@ -1897,28 +2305,29 @@ class KeyboardController:
                 continue
             note = self._sustained.pop(key)
             self._note_off_key(key, note)
+            self._release_converged_voices(key)
 
     def _set_pedal(self, low: bool, down: bool) -> None:
         if low:
             if self._pedal_low == down:
                 return
             self._pedal_low = down
-            if self.dual_channel:
+            if self.dual_channel and not self.mpe:
                 self._emit_chord_sustain()
                 if not down:
                     self._flush_sustained_without_active_pedal(low=True)
             elif not down:
-                self._release_sustained(True)
+                self._flush_sustained_without_active_pedal()
         else:
             if self._pedal_high == down:
                 return
             self._pedal_high = down
-            if self.dual_channel:
+            if self.dual_channel and not self.mpe:
                 self._emit_lead_sustain()
                 if not down:
                     self._flush_sustained_without_active_pedal(low=False)
             elif not down:
-                self._release_sustained(False)
+                self._flush_sustained_without_active_pedal()
         if self.debug:
             which = "low-rows" if low else "high-rows"
             self.on_status(f"  split-sustain {which}={'on' if down else 'off'}")
@@ -1957,7 +2366,7 @@ class KeyboardController:
         with self._lock:
             if self.debug:
                 self.on_status(f"  raw vk={vk:#x} up={is_up} dev={device}")
-            self._ingest_key(vk, flags, is_up, device)
+            self._ingest_key(vk, flags, is_up, 0)
 
     def _shift_held_for_event(self, device: int) -> tuple[bool, bool]:
         return (
@@ -1977,7 +2386,8 @@ class KeyboardController:
         if self._hall_analog is not None:
             self._hall_analog.set_key_pressed(vk, False)
         key = (device, vk)
-        if key not in self._held_notes:
+        in_slide = self._slide_session is not None and key in self._slide_session.targets
+        if key not in self._held_notes and not in_slide:
             return
         raw = 0
         slot = -1
@@ -2123,12 +2533,17 @@ class KeyboardController:
         self, *, space_physical: bool | None = None
     ) -> set[int]:
         """Highlight set for the map UI: hook state only, never MIDI side effects."""
+        hall_ready = self._hall_reader_ready()
         down = set(self._overlay_down)
         if self.offsets:
             down.difference_update(self.offsets)
         down.difference_update(_OVERLAY_HALL_VKS)
         down.difference_update(self._remap_cc_by_vk)
         down.difference_update(self._remap_pitch_by_vk)
+        if not hall_ready:
+            if self._space:
+                down.add(VK_SPACE)
+            down.update(self._remapped_down_vks)
         for _device, vk in self._held_notes:
             down.add(vk)
         for binding in self._hall_cc_bindings:
@@ -2227,6 +2642,7 @@ class KeyboardController:
                 settings_aftertouch_deadzone=float(self._aftertouch_curve.deadzone),
                 settings_aftertouch_start_pct=int(self._aftertouch_start_pct),
                 settings_aftertouch_end_pct=int(self._aftertouch_end_pct),
+                settings_chord_slide_ms=int(self._chord_slide_ms),
                 settings_space_pedal_enabled=bool(self._space_pedal_enabled),
                 settings_space_pedal_invert=bool(self._space_invert),
                 settings_overlay_always_on_top=bool(self._overlay_always_on_top),
@@ -2288,12 +2704,11 @@ class KeyboardController:
         token = self._ingest_dedupe_token(vk, flags, is_up)
         now = time.perf_counter()
         is_up_b = token[1]
-        if not is_up_b:
-            last = self._key_ingest_last.get(token)
-            if last is not None and (now - last) < 0.03:
-                return False
-        self._key_ingest_last[token] = now
+        prev = self._key_ingest_last.get(token)
+        if prev is not None and (now - prev[0]) < 0.03:
+            return prev[1]
         ate = self._handle_key(vk, flags, is_up, device)
+        self._key_ingest_last[token] = (now, ate)
         if is_up_b or vk not in (VK_MENU, VK_LMENU, VK_RMENU):
             self._reconcile_modifier_hold_from_keyboard()
         return ate
@@ -2792,25 +3207,28 @@ class KeyboardController:
         if is_up:
             if self._space:
                 self._space = False
-                if self.dual_channel:
-                    self._emit_space_sustain()
-                else:
-                    self.midi.sustain(
-                        self._space_midi_sustain_active(),
-                        self._space_sustain_channel(),
-                    )
+                if not self.mpe:
+                    if self.dual_channel:
+                        self._emit_space_sustain()
+                    else:
+                        self.midi.sustain(
+                            self._space_midi_sustain_active(),
+                            self._space_sustain_channel(),
+                        )
                 self._sync_space_sustain_latch()
+                self._flush_sustained_without_active_pedal()
             return True
         if self._space:
             return True
         self._space = True
-        if self.dual_channel:
-            self._emit_space_sustain()
-        else:
-            self.midi.sustain(
-                self._space_midi_sustain_active(),
-                self._space_sustain_channel(),
-            )
+        if not self.mpe:
+            if self.dual_channel:
+                self._emit_space_sustain()
+            else:
+                self.midi.sustain(
+                    self._space_midi_sustain_active(),
+                    self._space_sustain_channel(),
+                )
         self._space_sustain_engaged = self._space_midi_sustain_active()
         return True
 
@@ -2829,6 +3247,8 @@ class KeyboardController:
             self._release_note_key(vk, device)
             return True
         if key in self._held_notes:
+            return True
+        if self._slide_session is not None and key in self._slide_session.targets and self._slide_session.targets[key].held:
             return True
         if self._reattack_sustained(vk, device):
             return True

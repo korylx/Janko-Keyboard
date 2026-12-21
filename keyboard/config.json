@@ -9,6 +9,8 @@
   "channel": 0,
   "dual_channel": true,
   "mpe": true,
+  "chord_slide_ms": 300,
+  "mpe_pb_range": 48,
   "channel_high_rows": 1,
   "space_sustain_both": true,
   "mouse_cc_y": null,
@@ -166,11 +168,6 @@
   },
   "debug": false,
   "key_remaps": {
-    "32": {
-      "action": "sustain",
-      "target_rows": "both",
-      "sustain_mode": "analog"
-    },
     "33": {
       "action": "pitch_bend",
       "direction": "up",
@@ -202,6 +199,12 @@
       "cc": 15,
       "channel": null,
       "invert": false
+    },
+    "163": {
+      "action": "chord_slide"
+    },
+    "165": {
+      "action": "chord_slide"
     }
   }
 }

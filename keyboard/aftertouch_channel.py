@@ -55,6 +55,21 @@ class MpeChannelAllocator:
         self._free.append(ch)
         return ch
 
+    def reassign(self, old_key: tuple[int, int], new_key: tuple[int, int]) -> int | None:
+        """Move an existing channel assignment from ``old_key`` to ``new_key``."""
+        if old_key == new_key:
+            return self._key_to_ch.get(new_key)
+        ch = self._key_to_ch.pop(old_key, None)
+        if ch is None:
+            return None
+        try:
+            idx = self._active_order.index(old_key)
+            self._active_order[idx] = new_key
+        except ValueError:
+            self._active_order.append(new_key)
+        self._key_to_ch[new_key] = ch
+        return ch
+
     def clear(self) -> None:
         self._key_to_ch.clear()
         self._active_order.clear()
