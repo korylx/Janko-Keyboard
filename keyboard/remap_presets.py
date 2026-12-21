@@ -7,6 +7,11 @@ import re
 from pathlib import Path
 
 from key_remaps import (
+    VK_DELETE,
+    VK_F11,
+    VK_F12,
+    VK_NEXT,
+    VK_PRIOR,
     VK_RSHIFT,
     KeyRemap,
     default_key_remaps,
@@ -15,9 +20,11 @@ from key_remaps import (
 )
 
 BUILTIN_PRESET_DEFAULT = "Default"
+BUILTIN_PRESET_HE = "Hall-Effect Default"
 BUILTIN_PRESET_CHORD_SLIDE = "Legato chord MPE slide"
 BUILTIN_PRESET_NAMES: tuple[str, ...] = (
     BUILTIN_PRESET_DEFAULT,
+    BUILTIN_PRESET_HE,
     BUILTIN_PRESET_CHORD_SLIDE,
 )
 
@@ -28,6 +35,13 @@ def builtin_presets() -> dict[str, dict[int, KeyRemap]]:
     """Return the built-in key-remap presets."""
     return {
         BUILTIN_PRESET_DEFAULT: default_key_remaps(),
+        BUILTIN_PRESET_HE: {
+            VK_PRIOR: KeyRemap(action="pitch_bend", direction="up"),
+            VK_NEXT: KeyRemap(action="pitch_bend", direction="down"),
+            VK_DELETE: KeyRemap(action="cc", cc=11),
+            VK_F11: KeyRemap(action="cc", cc=12),
+            VK_F12: KeyRemap(action="cc", cc=15),
+        },
         BUILTIN_PRESET_CHORD_SLIDE: {
             **default_key_remaps(),
             VK_RSHIFT: KeyRemap(action="chord_slide"),

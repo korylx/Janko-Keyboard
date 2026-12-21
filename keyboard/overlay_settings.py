@@ -35,6 +35,8 @@ class SettingsWindow:
         self._controller = controller
         self._parent: Any = None
         self._top: Any = None
+        self._armed_badge: Any = None
+        self._armed_last: bool | None = None
         self.syncing: dict[str, bool] = {"v": False}
         self._hall_frame: Any = None
         self._hall_off_label: Any = None
@@ -42,7 +44,10 @@ class SettingsWindow:
         self._low_oct_var: Any = None
         self._notebook: Any = None
         self._settings_tab: Any = None
+        self._he_tab: Any = None
         self._remap_tab: Any = None
+        self._he_features_host: Any = None
+        self._he_enable_chk: Any = None
         self._remap_panel = KeyRemapPanel(controller)
         self._cal_soft_var: Any = None
         self._cal_hard_var: Any = None
@@ -148,6 +153,19 @@ class SettingsWindow:
 
         top.protocol("WM_DELETE_WINDOW", on_close)
 
+        armed_bar = tk.Frame(top, bg=_BG, padx=8, pady=2)
+        armed_bar.pack(fill="x")
+        self._armed_badge = tk.Label(
+            armed_bar,
+            text="[ARMED]",
+            bg=_BG,
+            fg="#7be495",
+            font=("Segoe UI", 9, "bold"),
+            anchor="w",
+        )
+        self._armed_badge.pack(side="left")
+        self._armed_last = None
+
         nb_style = ttk.Style(top)
         nb_style.configure("Overlay.TNotebook", background=_BG, borderwidth=0)
         nb_style.configure(
@@ -166,12 +184,11 @@ class SettingsWindow:
         self._notebook = notebook
 
         settings_tab = tk.Frame(notebook, bg=_BG)
-        non_he_tab = tk.Frame(notebook, bg=_BG)
         remap_tab = tk.Frame(notebook, bg=_BG)
         self._settings_tab = settings_tab
+        self._he_tab = None
         self._remap_tab = remap_tab
         notebook.add(settings_tab, text="Settings")
-        notebook.add(non_he_tab, text="Non-HE Velocity")
         notebook.add(remap_tab, text="Remap Keys")
         self._remap_panel.build_into(remap_tab)
 
@@ -196,7 +213,12 @@ class SettingsWindow:
         )
 
         def _sync_scrollregion(_event: object = None) -> None:
-            scroll_canvas.configure(scrollregion=scroll_canvas.bbox("all"))
+            try:
+                bbox = scroll_canvas.bbox("all")
+                if bbox is not None:
+                    scroll_canvas.configure(scrollregion=bbox)
+            except Exception:
+                pass
 
         def _sync_body_width(event: Any) -> None:
             scroll_canvas.itemconfigure(body_window, width=max(1, event.width))
@@ -217,6 +239,9 @@ class SettingsWindow:
         top.bind("<Button-5>", _on_mousewheel)
         body_pad = tk.Frame(body, bg=_BG)
         body_pad.pack(fill="both", expand=True, padx=8, pady=8)
+        body_pad.bind("<Configure>", _sync_scrollregion)
+        top.after_idle(_sync_scrollregion)
+        top.after(50, _sync_scrollregion)
         body = body_pad
 
         def reset_settings(panel: str | None = None) -> None:
@@ -239,9 +264,9 @@ class SettingsWindow:
         self._build_midi_section(body, add_reset_button)
         self._build_window_section(body, add_reset_button)
         self._build_expression_section(body, top, add_reset_button)
+        self._build_non_he_velocity_section(body, add_reset_button)
+        self._build_he_keyboard_section(body, top, add_reset_button)
         self._build_layout_section(body, add_reset_button)
-        self._build_calibration_section(body, top, add_reset_button)
-        self._build_non_he_velocity_tab(non_he_tab, add_reset_button)
 
     def _build_midi_section(self, body: Any, add_reset_button: Any) -> None:
         import tkinter as tk
@@ -278,7 +303,7 @@ class SettingsWindow:
         )
         ch_row = tk.Frame(midi_fr, bg=_BG)
         ch_row.pack(fill="x", pady=(4, 0))
-        tk.Label(ch_row, text="Chord ch", bg=_BG, fg=_STATUS_FG).pack(side="left", padx=(4, 2))
+        tk.Label(ch_row, text="Chord channel", bg=_BG, fg=_STATUS_FG).pack(side="left", padx=(4, 2))
         chord_ch_var = tk.StringVar(value="1")
         self._chord_ch_var = chord_ch_var
         chord_spin = tk.Spinbox(
@@ -302,7 +327,7 @@ class SettingsWindow:
         self._dual_ch_var = dual_ch_var
         dual_chk = tk.Checkbutton(
             ch_row,
-            text="Dual ch",
+            text="Dual channel",
             variable=dual_ch_var,
             bg=_BG,
             fg=_STATUS_FG,
@@ -312,7 +337,7 @@ class SettingsWindow:
         )
         dual_chk.pack(side="left", padx=(10, 4))
         _no_takefocus(dual_chk)
-        tk.Label(ch_row, text="Lead ch", bg=_BG, fg=_STATUS_FG).pack(side="left", padx=(8, 2))
+        tk.Label(ch_row, text="Lead channel", bg=_BG, fg=_STATUS_FG).pack(side="left", padx=(8, 2))
         high_ch_var = tk.StringVar(value="2")
         self._high_ch_var = high_ch_var
         high_spin = tk.Spinbox(
@@ -336,7 +361,7 @@ class SettingsWindow:
         self._space_both_var = space_both_var
         both_chk = tk.Checkbutton(
             ch_row,
-            text="Space on both",
+            text="Space sustain on both channels",
             variable=space_both_var,
             bg=_BG,
             fg=_STATUS_FG,
@@ -349,7 +374,7 @@ class SettingsWindow:
         self._mpe_var = mpe_var
         mpe_chk = tk.Checkbutton(
             ch_row,
-            text="MPE (ch 2–16)",
+            text="MPE (channels 2–16)",
             variable=mpe_var,
             bg=_BG,
             fg=_STATUS_FG,
@@ -359,6 +384,20 @@ class SettingsWindow:
         )
         mpe_chk.pack(side="left", padx=(10, 4))
         _no_takefocus(mpe_chk)
+        tk.Label(
+            midi_fr,
+            text=(
+                "MIDI channels let different channels control different instruments independently, "
+                "so the top and bottom rows can play two instruments simultaneously (Dual channel). "
+                "MPE assigns each held note its own channel (2–16) with channel 1 as master for per-key modulation and aftertouch."
+            ),
+            bg=_BG,
+            fg="#8a96a3",
+            font=("Segoe UI", 8, "italic"),
+            anchor="w",
+            justify="left",
+            wraplength=820,
+        ).pack(fill="x", padx=4, pady=(4, 0))
 
         def on_port(_event: object = None) -> None:
             if self.syncing["v"]:
@@ -474,6 +513,117 @@ class SettingsWindow:
         add_reset_button(expr_fr, "Expression")
         expr_row = tk.Frame(expr_fr, bg=_BG)
         expr_row.pack(fill="x")
+        tk.Label(
+            expr_row,
+            text="Chord slide duration (milliseconds)",
+            bg=_BG,
+            fg=_STATUS_FG,
+        ).pack(side="left", padx=(4, 4))
+        chord_slide_ms_var = tk.StringVar(value="300")
+        self._chord_slide_ms_var = chord_slide_ms_var
+
+        def on_chord_slide_ms(_event: object = None) -> None:
+            if self.syncing["v"]:
+                return
+            try:
+                self._controller.set_chord_slide_ms(int(chord_slide_ms_var.get()))
+            except ValueError:
+                pass
+
+        chord_slide_ms_spin = tk.Spinbox(
+            expr_row,
+            from_=50,
+            to=2000,
+            increment=25,
+            textvariable=chord_slide_ms_var,
+            width=5,
+            justify="center",
+            bg=_KEY,
+            fg=_CAP,
+            buttonbackground=_KEY_EDGE,
+            highlightthickness=0,
+            bd=1,
+            relief="solid",
+            command=lambda: chord_slide_ms_spin.after_idle(on_chord_slide_ms),
+        )
+        chord_slide_ms_spin.pack(side="left", padx=2)
+        self._chord_slide_ms_spin = chord_slide_ms_spin
+        _no_takefocus(chord_slide_ms_spin)
+        chord_slide_ms_spin.bind("<FocusOut>", on_chord_slide_ms)
+        chord_slide_ms_spin.bind("<Return>", on_chord_slide_ms)
+        chord_slide_ms_spin.bind(
+            "<ButtonRelease-1>", lambda _e: top.after_idle(on_chord_slide_ms)
+        )
+        tk.Label(
+            expr_fr,
+            text=(
+                "An MPE chord slide smoothly pitch-bends every note of a sustained chord into a newly pressed chord "
+                "(legato transition). On a standard keyboard, the slide completes over this duration in milliseconds."
+            ),
+            bg=_BG,
+            fg="#8a96a3",
+            font=("Segoe UI", 8, "italic"),
+            anchor="w",
+            justify="left",
+            wraplength=820,
+        ).pack(fill="x", padx=4, pady=(4, 0))
+
+    def _build_he_keyboard_section(self, body: Any, top: Any, add_reset_button: Any) -> None:
+        import tkinter as tk
+
+        he_fr = tk.LabelFrame(
+            body, text="Hall-Effect Keyboard", bg=_BG, fg=_STATUS_FG, padx=6, pady=6
+        )
+        he_fr.pack(fill="x", pady=(0, 8))
+
+        hdr = tk.Frame(he_fr, bg=_BG)
+        hdr.pack(fill="x", pady=(0, 6))
+        hall_en_var = tk.IntVar(value=1)
+        self._hall_en_var = hall_en_var
+
+        def on_hall_en() -> None:
+            if self.syncing["v"]:
+                return
+            self._controller.set_hall_enabled(bool(hall_en_var.get()))
+
+        he_chk = tk.Checkbutton(
+            hdr,
+            text="Hall-Effect keyboard enabled",
+            variable=hall_en_var,
+            command=on_hall_en,
+            bg=_BG,
+            fg=_STATUS_FG,
+            selectcolor=_KEY,
+        )
+        he_chk.pack(side="left", padx=4)
+        self._he_enable_chk = he_chk
+
+        hall_off = tk.Label(
+            hdr,
+            text="No Hall-Effect keyboard connected — Hall-Effect keyboard features are disabled.",
+            bg=_BG,
+            fg="#ffb347",
+            anchor="w",
+        )
+        hall_off.pack(side="left", padx=(12, 4), fill="x", expand=True)
+        self._hall_off_label = hall_off
+
+        features_host = tk.Frame(he_fr, bg=_BG)
+        features_host.pack(fill="x")
+        self._he_features_host = features_host
+
+        expr_fr = tk.LabelFrame(
+            features_host,
+            text="Hall-Effect Keyboard Expression",
+            bg=_BG,
+            fg=_STATUS_FG,
+            padx=6,
+            pady=6,
+        )
+        expr_fr.pack(fill="x", pady=(0, 8))
+        add_reset_button(expr_fr, "Expression")
+        expr_row = tk.Frame(expr_fr, bg=_BG)
+        expr_row.pack(fill="x")
         at_enabled_var = tk.IntVar(value=1)
         self._at_enabled_var = at_enabled_var
 
@@ -501,14 +651,14 @@ class SettingsWindow:
 
         tk.Checkbutton(
             expr_row,
-            text="Channel AT",
+            text="Channel aftertouch",
             variable=channel_at_var,
             command=on_channel_at,
             bg=_BG,
             fg=_STATUS_FG,
             selectcolor=_KEY,
         ).pack(side="left", padx=(6, 4))
-        tk.Label(expr_row, text="AT deadzone", bg=_BG, fg=_STATUS_FG).pack(
+        tk.Label(expr_row, text="Aftertouch deadzone", bg=_BG, fg=_STATUS_FG).pack(
             side="left", padx=(12, 2)
         )
         at_dz_var = tk.StringVar(value="0.4")
@@ -558,7 +708,7 @@ class SettingsWindow:
         at_dz_spin.bind("<FocusOut>", on_at_dz)
         at_dz_spin.bind("<Return>", on_at_dz)
         at_dz_spin.bind("<ButtonRelease-1>", lambda _e: top.after_idle(on_at_dz))
-        tk.Label(expr_row, text="Continuous DZ", bg=_BG, fg=_STATUS_FG).pack(
+        tk.Label(expr_row, text="Continuous deadzone", bg=_BG, fg=_STATUS_FG).pack(
             side="left", padx=(12, 2)
         )
         cont_dz_var = tk.StringVar(value="0.20")
@@ -596,7 +746,7 @@ class SettingsWindow:
         cont_dz_spin.bind("<ButtonRelease-1>", lambda _e: top.after_idle(on_cont_dz))
         expr_row2 = tk.Frame(expr_fr, bg=_BG)
         expr_row2.pack(fill="x", pady=(4, 0))
-        tk.Label(expr_row2, text="AT start %", bg=_BG, fg=_STATUS_FG).pack(
+        tk.Label(expr_row2, text="Aftertouch start %", bg=_BG, fg=_STATUS_FG).pack(
             side="left", padx=(4, 2)
         )
         at_start_var = tk.StringVar(value="0")
@@ -633,7 +783,7 @@ class SettingsWindow:
         at_start_spin.bind("<Return>", on_at_start)
         at_start_spin.bind("<ButtonRelease-1>", lambda _e: top.after_idle(on_at_start))
 
-        tk.Label(expr_row2, text="AT end %", bg=_BG, fg=_STATUS_FG).pack(
+        tk.Label(expr_row2, text="Aftertouch end %", bg=_BG, fg=_STATUS_FG).pack(
             side="left", padx=(12, 2)
         )
         at_end_var = tk.StringVar(value="100")
@@ -668,52 +818,11 @@ class SettingsWindow:
         _no_takefocus(at_end_spin)
         at_end_spin.bind("<FocusOut>", on_at_end)
         at_end_spin.bind("<Return>", on_at_end)
-        at_end_spin.bind("<ButtonRelease-1>", lambda _e: top.after_idle(on_at_end))
-
-        tk.Label(expr_row2, text="Chord slide (ms)", bg=_BG, fg=_STATUS_FG).pack(
-            side="left", padx=(12, 2)
-        )
-        chord_slide_ms_var = tk.StringVar(value="300")
-        self._chord_slide_ms_var = chord_slide_ms_var
-
-        def on_chord_slide_ms(_event: object = None) -> None:
-            if self.syncing["v"]:
-                return
-            try:
-                self._controller.set_chord_slide_ms(int(chord_slide_ms_var.get()))
-            except ValueError:
-                pass
-
-        chord_slide_ms_spin = tk.Spinbox(
-            expr_row2,
-            from_=50,
-            to=2000,
-            increment=25,
-            textvariable=chord_slide_ms_var,
-            width=5,
-            justify="center",
-            bg=_KEY,
-            fg=_CAP,
-            buttonbackground=_KEY_EDGE,
-            highlightthickness=0,
-            bd=1,
-            relief="solid",
-            command=lambda: chord_slide_ms_spin.after_idle(on_chord_slide_ms),
-        )
-        chord_slide_ms_spin.pack(side="left", padx=2)
-        self._chord_slide_ms_spin = chord_slide_ms_spin
-        _no_takefocus(chord_slide_ms_spin)
-        chord_slide_ms_spin.bind("<FocusOut>", on_chord_slide_ms)
-        chord_slide_ms_spin.bind("<Return>", on_chord_slide_ms)
-        chord_slide_ms_spin.bind(
-            "<ButtonRelease-1>", lambda _e: top.after_idle(on_chord_slide_ms)
-        )
-
         expr_row3 = tk.Frame(expr_fr, bg=_BG)
         expr_row3.pack(fill="x", pady=(4, 0))
         tk.Checkbutton(
             expr_row3,
-            text="Space half-pedal (hall)",
+            text="Space half-pedal (Hall-Effect keyboard)",
             variable=space_en_var,
             command=on_space_en,
             bg=_BG,
@@ -729,49 +838,33 @@ class SettingsWindow:
             fg=_STATUS_FG,
             selectcolor=_KEY,
         ).pack(side="left", padx=(12, 4))
-        hall_en_var = tk.IntVar(value=1)
-        self._hall_en_var = hall_en_var
-
-        def on_hall_en() -> None:
-            if self.syncing["v"]:
-                return
-            self._controller.set_hall_enabled(bool(hall_en_var.get()))
-
-        tk.Checkbutton(
-            expr_row3,
-            text="Hall Effect",
-            variable=hall_en_var,
-            command=on_hall_en,
-            bg=_BG,
-            fg=_STATUS_FG,
-            selectcolor=_KEY,
-        ).pack(side="left", padx=(12, 4))
         tk.Label(
             expr_fr,
             text=(
-                "AT deadzone: travel fraction before held notes send aftertouch.  "
-                "Continuous DZ: travel fraction before CC / pitch bend / analog sustain start sending."
+                "Aftertouch deadzone: travel fraction before held notes send pressure. "
+                "Continuous deadzone: travel fraction before CC, pitch bend, or analog sustain start sending. "
+                "Start/End % scales the aftertouch output range."
             ),
             bg=_BG,
-            fg=_STATUS_FG,
-            font=("Segoe UI", 8),
+            fg="#8a96a3",
+            font=("Segoe UI", 8, "italic"),
             anchor="w",
             justify="left",
+            wraplength=820,
         ).pack(fill="x", padx=4, pady=(4, 0))
+        self._build_calibration_section(features_host, top, add_reset_button)
 
-    def _build_non_he_velocity_tab(self, parent: Any, add_reset_button: Any) -> None:
+    def _build_non_he_velocity_section(self, body: Any, add_reset_button: Any) -> None:
         import tkinter as tk
         import tkinter.ttk as ttk
 
-        wrap = tk.Frame(parent, bg=_BG, padx=10, pady=10)
-        wrap.pack(fill="both", expand=True)
         vel_fr = tk.LabelFrame(
-            wrap,
-            text="Non-HE Velocity Automation",
+            body,
+            text="Standard Keyboard Velocity (Non-Hall-Effect)",
             bg=_BG,
             fg=_STATUS_FG,
-            padx=8,
-            pady=8,
+            padx=6,
+            pady=6,
         )
         vel_fr.pack(fill="x", pady=(0, 8))
         add_reset_button(vel_fr, "Non-HE Velocity")
@@ -818,7 +911,7 @@ class SettingsWindow:
 
         row2 = tk.Frame(vel_fr, bg=_BG)
         row2.pack(fill="x", pady=(0, 6))
-        tk.Label(row2, text="Randomness (SD)", bg=_BG, fg=_STATUS_FG).pack(
+        tk.Label(row2, text="Randomness (standard deviation)", bg=_BG, fg=_STATUS_FG).pack(
             side="left", padx=(4, 4)
         )
         vel_sd_var = tk.StringVar(value="25.0")
@@ -871,14 +964,15 @@ class SettingsWindow:
         tk.Label(
             vel_fr,
             text=(
-                "Used whenever Hall Effect is unchecked or no HE keyboard is connected.  "
-                "Humanize adds Gaussian spread (SD) with note-to-note correlation."
+                "Used when no Hall-Effect keyboard is connected or Hall-Effect keyboard is disabled. "
+                "Humanize adds Gaussian spread (standard deviation) with note-to-note correlation."
             ),
             bg=_BG,
-            fg=_STATUS_FG,
-            font=("Segoe UI", 8),
+            fg="#8a96a3",
+            font=("Segoe UI", 8, "italic"),
             anchor="w",
             justify="left",
+            wraplength=820,
         ).pack(fill="x", padx=4, pady=(2, 0))
 
         def on_vel_change(_event: object = None) -> None:
@@ -904,11 +998,12 @@ class SettingsWindow:
             )
 
         mode_box.bind("<<ComboboxSelected>>", on_vel_change)
+        sp_bind_parent = vel_fr
         for sp in (vel_base_spin, vel_sd_spin, vel_corr_spin):
             sp.configure(command=lambda w=sp: w.after_idle(on_vel_change))
             sp.bind("<FocusOut>", on_vel_change)
             sp.bind("<Return>", on_vel_change)
-            sp.bind("<ButtonRelease-1>", lambda _e: parent.after_idle(on_vel_change))
+            sp.bind("<ButtonRelease-1>", lambda _e: sp_bind_parent.after_idle(on_vel_change))
 
     @staticmethod
     def _set_widget_tree_enabled(widget: Any, enabled: bool) -> None:
@@ -916,8 +1011,18 @@ class SettingsWindow:
         for child in widget.winfo_children():
             try:
                 cls = child.winfo_class()
-                if cls in ("Button", "Checkbutton", "Spinbox", "Scale", "Entry", "TCombobox"):
-                    child.configure(state="readonly" if (enabled and cls == "TCombobox") else state)
+                if cls in ("Spinbox", "Entry"):
+                    child.configure(
+                        state=state,
+                        disabledbackground="#1b1b1b",
+                        disabledforeground="#6e6e6e",
+                    )
+                elif cls in ("Button", "Checkbutton", "Label"):
+                    child.configure(state=state, disabledforeground="#6e6e6e")
+                elif cls in ("Scale", "TCombobox"):
+                    child.configure(
+                        state="readonly" if (enabled and cls == "TCombobox") else state
+                    )
             except Exception:
                 pass
             SettingsWindow._set_widget_tree_enabled(child, enabled)
@@ -933,7 +1038,7 @@ class SettingsWindow:
         add_reset_button(layout_fr, "Layout")
         layout_row = tk.Frame(layout_fr, bg=_BG)
         layout_row.pack(fill="x")
-        tk.Label(layout_row, text="Top oct", bg=_BG, fg=_STATUS_FG).pack(
+        tk.Label(layout_row, text="Top rows octave", bg=_BG, fg=_STATUS_FG).pack(
             side="left", padx=(4, 4)
         )
         top_oct_var = tk.StringVar(value="+0")
@@ -949,7 +1054,7 @@ class SettingsWindow:
         top_oct_box.pack(side="left", padx=2)
         _attach_overlay_combobox(top_oct_box, list_rows=len(ROW_OCTAVE_SEMITONE_CHOICES))
         _no_takefocus(top_oct_box)
-        tk.Label(layout_row, text="Low oct", bg=_BG, fg=_STATUS_FG).pack(
+        tk.Label(layout_row, text="Bottom rows octave", bg=_BG, fg=_STATUS_FG).pack(
             side="left", padx=(12, 4)
         )
         low_oct_var = tk.StringVar(value="+0")
@@ -988,22 +1093,26 @@ class SettingsWindow:
 
         top_oct_box.bind("<<ComboboxSelected>>", on_top_oct)
         low_oct_box.bind("<<ComboboxSelected>>", on_low_oct)
+        tk.Label(
+            lay_fr,
+            text=(
+                "Shifts the base pitch of the top two rows or bottom two rows independently "
+                "(12 semitones = 1 octave)."
+            ),
+            bg=_BG,
+            fg="#8a96a3",
+            font=("Segoe UI", 8, "italic"),
+            anchor="w",
+            justify="left",
+        ).pack(fill="x", padx=4, pady=(4, 0))
 
     def _build_calibration_section(self, body: Any, top: Any, add_reset_button: Any) -> None:
         import tkinter as tk
 
-        hall_off = tk.Label(
-            body,
-            text="Hall effect not active (velocity uses humanize/fixed).",
-            bg=_BG,
-            fg=_STATUS_FG,
-            anchor="w",
-        )
-        self._hall_off_label = hall_off
-
         hall_fr = tk.LabelFrame(
-            body, text="Strike velocity", bg=_BG, fg=_STATUS_FG, padx=6, pady=6
+            body, text="Strike Velocity (Hall-Effect Keyboard)", bg=_BG, fg=_STATUS_FG, padx=6, pady=6
         )
+        hall_fr.pack(fill="x", pady=(0, 8))
         self._hall_frame = hall_fr
         add_reset_button(hall_fr, "Strike velocity")
 
@@ -1032,7 +1141,7 @@ class SettingsWindow:
         act_spin.pack(side="left", padx=2)
         self._act_spin = act_spin
         _no_takefocus(act_spin)
-        tk.Label(tune_row, text="Stroke max ms", bg=_BG, fg=_STATUS_FG).pack(
+        tk.Label(tune_row, text="Max strike duration (milliseconds)", bg=_BG, fg=_STATUS_FG).pack(
             side="left", padx=(12, 2)
         )
         stroke_max_var = tk.StringVar(value="200")
@@ -1585,15 +1694,45 @@ class SettingsWindow:
     def sync_from_snapshot(self, snap: OverlaySnapshot, *, armed: bool) -> None:
         if not self.is_open():
             return
+        if self._armed_last != bool(armed):
+            self._armed_last = bool(armed)
+            if self._top is not None:
+                self._top.title(
+                    "Linear QWERTY MIDI — Settings  [ARMED]"
+                    if armed
+                    else "Linear QWERTY MIDI — Settings  [DISARMED]"
+                )
+            if self._armed_badge is not None:
+                self._armed_badge.configure(
+                    text="[ARMED]  (Ctrl+Shift+A to disarm)"
+                    if armed
+                    else "[DISARMED]  (Ctrl+Shift+A to arm)",
+                    fg="#7be495" if armed else "#ff7b7b",
+                )
         he_active = bool(snap.hall_velocity and snap.hall_hardware_ready)
-        if he_active:
-            self._hall_off_label.pack_forget()
-        else:
-            if not self._hall_off_label.winfo_ismapped():
-                self._hall_off_label.pack(fill="x", pady=(0, 4), before=self._hall_frame)
-        if not self._hall_frame.winfo_ismapped():
-            self._hall_frame.pack(fill="x", pady=(0, 4))
-        self._set_widget_tree_enabled(self._hall_frame, he_active)
+        if self._hall_off_label is not None:
+            if not snap.hall_hardware_ready:
+                self._hall_off_label.configure(
+                    text="No Hall-Effect keyboard connected — Hall-Effect keyboard features are disabled.",
+                    fg="#ffb347",
+                )
+            elif not snap.hall_velocity:
+                self._hall_off_label.configure(
+                    text="Hall-Effect keyboard disabled — check 'Hall-Effect keyboard enabled' to use analog features.",
+                    fg="#ffb347",
+                )
+            else:
+                self._hall_off_label.configure(
+                    text="Hall-Effect keyboard connected and active.",
+                    fg="#7be495",
+                )
+        if self._he_enable_chk is not None:
+            self._he_enable_chk.configure(
+                state="normal" if snap.hall_hardware_ready else "disabled",
+                disabledforeground="#6e6e6e",
+            )
+        if self._he_features_host is not None:
+            self._set_widget_tree_enabled(self._he_features_host, he_active)
 
         try:
             focused = self._top.focus_get()

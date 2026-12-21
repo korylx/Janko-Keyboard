@@ -8,21 +8,33 @@ from typing import Any
 VK_PRIOR = 0x21
 VK_NEXT = 0x22
 VK_DELETE = 0x2E
+VK_F8 = 0x77
+VK_F9 = 0x78
+VK_F10 = 0x79
 VK_F11 = 0x7A
 VK_F12 = 0x7B
 VK_SCROLL = 0x91
 VK_RSHIFT = 0xA1
+VK_LCONTROL = 0xA2
+VK_LMENU = 0xA4
+VK_RMENU = 0xA5
 PROTECTED_VKS: frozenset[int] = frozenset({VK_SCROLL})
 
 
 def default_key_remaps() -> dict[int, "KeyRemap"]:
-    """Default remaps for Delete, PgUp, PgDn, F11, and F12."""
+    """Default non-velocity remaps (PgUp/PgDn bend, Del CC11, F8-F12 vel, LCtrl/Alts)."""
     return {
         VK_PRIOR: KeyRemap(action="pitch_bend", direction="up"),
         VK_NEXT: KeyRemap(action="pitch_bend", direction="down"),
         VK_DELETE: KeyRemap(action="cc", cc=11),
-        VK_F11: KeyRemap(action="cc", cc=12),
-        VK_F12: KeyRemap(action="cc", cc=15),
+        VK_F8: KeyRemap(action="velocity_set", velocity=20),
+        VK_F9: KeyRemap(action="velocity_set", velocity=45),
+        VK_F10: KeyRemap(action="velocity_set", velocity=70),
+        VK_F11: KeyRemap(action="velocity_set", velocity=95),
+        VK_F12: KeyRemap(action="velocity_set", velocity=120),
+        VK_LCONTROL: KeyRemap(action="octave_shift", semitones=-12, target_rows="top"),
+        VK_LMENU: KeyRemap(action="velocity_delta", velocity_delta=-24, target_rows="both"),
+        VK_RMENU: KeyRemap(action="velocity_delta", velocity_delta=24, target_rows="both"),
     }
 
 REMAP_ACTIONS = frozenset(
@@ -242,10 +254,10 @@ def remap_short_label(remap: KeyRemap) -> str:
     if remap.action == "octave_shift":
         octaves = remap.semitones // 12
         sign = f"{_MINUS}{abs(octaves)}" if octaves < 0 else f"+{octaves}"
-        arrow = {"top": " \u2191", "bottom": " \u2193", "both": " \u2195"}.get(
+        row_tag = {"top": "(top)", "bottom": "(bottom)", "both": "(all)"}.get(
             remap.target_rows, ""
         )
-        return f"{sign} oct{arrow}"
+        return f"{sign}\n{row_tag}" if row_tag else sign
     if remap.action == "sustain":
         base = {"both": "Sus", "low": "Sus \u2193", "high": "Sus \u2191"}.get(
             remap.target_rows, "Sus"
@@ -258,14 +270,14 @@ def remap_short_label(remap: KeyRemap) -> str:
     if remap.action == "chord_slide":
         return "Slide"
     if remap.action == "velocity_set":
-        return f"Vel={int(remap.velocity)}"
+        return f"V={int(remap.velocity)}"
     if remap.action == "velocity_delta":
         d = int(remap.velocity_delta)
         sign = f"{_MINUS}{abs(d)}" if d < 0 else f"+{d}"
-        arrow = {"top": " \u2191", "bottom": " \u2193", "both": ""}.get(
+        row_tag = {"top": "(top)", "bottom": "(bottom)", "both": ""}.get(
             remap.target_rows, ""
         )
-        return f"Vel {sign}{arrow}"
+        return f"V{sign}\n{row_tag}" if row_tag else f"V{sign}"
     if remap.action == "off":
         return "OFF"
     return ""

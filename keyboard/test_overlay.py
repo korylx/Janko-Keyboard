@@ -131,9 +131,9 @@ class NoteLabelTests(unittest.TestCase):
         self.assertEqual(win[VK_A][1], base[VK_A][1])
         self.assertEqual(win[VK_LWIN][1], "")
         self.assertEqual(win[VK_FN][1], "")
-        self.assertEqual(base[VK_LMENU][1], "\u22121 oct")
-        self.assertEqual(base[VK_LCONTROL][1], "\u22122 oct")
-        self.assertEqual(base[VK_RCONTROL][1], "+1 oct")
+        self.assertEqual(base[VK_LMENU][1], "\u22121\n(top)")
+        self.assertEqual(base[VK_LCONTROL][1], "\u22122\n(top)")
+        self.assertEqual(base[VK_RCONTROL][1], "+1\n(bottom)")
 
 
 class ModifierLabelTests(unittest.TestCase):
@@ -151,7 +151,7 @@ class ModifierLabelTests(unittest.TestCase):
         )
         self.assertEqual(labels[VK_DELETE][1], "CC21")
         self.assertEqual(labels[VK_PRIOR][1], "CC22")
-        self.assertEqual(labels[VK_LCONTROL][1], "\u22122 oct")
+        self.assertEqual(labels[VK_LCONTROL][1], "\u22122\n(top)")
         self.assertEqual(labels[VK_NEXT][1], "bend \u2193")
         self.assertEqual(labels[VK_F11][1], "CC24")
         self.assertEqual(labels[VK_F12][1], "bend \u2191")

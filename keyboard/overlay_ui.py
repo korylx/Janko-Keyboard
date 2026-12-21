@@ -398,14 +398,16 @@ class AppWindow:
         )
         canvas.pack(side="top", fill="both", expand=True)
 
-        items: dict[int, tuple[int, int, int]] = {}
+        items: dict[int, tuple[int, int, int, int]] = {}
+        key_boxes: dict[int, tuple[float, float, float, float]] = {}
         for key in KEYS:
             rect = canvas.create_rectangle(
                 0, 0, 0, 0, fill=_KEY, outline=_KEY_EDGE, width=1
             )
             cap = canvas.create_text(0, 0, text=key.cap, fill=_CAP)
-            action = canvas.create_text(0, 0, text="", fill=_ACTION)
-            items[key.vk] = (rect, cap, action)
+            action = canvas.create_text(0, 0, text="", fill=_ACTION, justify="center")
+            sub = canvas.create_text(0, 0, text="", fill=_ACTION, justify="center")
+            items[key.vk] = (rect, cap, action, sub)
 
         shown = False
         signature: object = None
@@ -425,7 +427,7 @@ class AppWindow:
                 return
             gap = max(2.0, scale * 0.08)
             cap_size = max(7, int(scale * 0.20))
-            act_size = max(8, int(scale * 0.26))
+            act_size = max(7, int(scale * 0.22))
             update_fonts = (
                 abs(scale - layout_state["scale"]) >= 0.02
                 or cap_size != layout_state["cap_size"]
@@ -444,13 +446,16 @@ class AppWindow:
                 y0 = origin_y + key.y * scale + gap / 2
                 x1 = origin_x + (key.x + key.w) * scale - gap / 2
                 y1 = origin_y + (key.y + key.h) * scale - gap / 2
-                rect, cap_id, act_id = items[key.vk]
+                rect, cap_id, act_id, sub_id = items[key.vk]
+                key_boxes[key.vk] = (x0, y0, x1, y1)
                 canvas.coords(rect, x0, y0, x1, y1)
-                canvas.coords(cap_id, (x0 + x1) / 2, y0 + (y1 - y0) * 0.32)
+                canvas.coords(cap_id, (x0 + x1) / 2, y0 + (y1 - y0) * 0.30)
                 canvas.coords(act_id, (x0 + x1) / 2, y0 + (y1 - y0) * 0.70)
+                canvas.coords(sub_id, (x0 + x1) / 2, y0 + (y1 - y0) * 0.82)
                 if update_fonts:
                     canvas.itemconfig(cap_id, font=cap_font)
                     canvas.itemconfig(act_id, font=act_font)
+                    canvas.itemconfig(sub_id, font=("Segoe UI", max(5, int(act_size * 0.72))))
 
         def on_configure(event: object) -> None:
             widget = getattr(event, "widget", None)
@@ -619,7 +624,7 @@ class AppWindow:
                             remaps_by_vk[int(rvk)] = parsed_r
                     for key in KEYS:
                         cap_text, action_text = labels[key.vk]
-                        rect, cap_id, act_id = items[key.vk]
+                        rect, cap_id, act_id, sub_id = items[key.vk]
                         pressed = key.vk in snap.down_vks
                         r_obj = remaps_by_vk.get(key.vk)
                         if r_obj is not None:
@@ -636,12 +641,48 @@ class AppWindow:
                             text=cap_text,
                             fill=_DOWN_TEXT if pressed else _CAP,
                         )
-                        canvas.itemconfig(
-                            act_id,
-                            text=action_text,
-                            fill=_DOWN_TEXT if pressed else _ACTION,
-                        )
-                    status.config(text=status_text(snap))
+                        act_sz = layout_state["act_size"]
+                        box = key_boxes.get(key.vk)
+                        if "\n" in action_text:
+                            line1, line2 = action_text.split("\n", 1)
+                            if len(line1) > 5:
+                                act_sz = max(6, int(act_sz * 0.82))
+                            sub_sz = max(5, int(act_sz * 0.72))
+                            if box is not None:
+                                bx0, by0, bx1, by1 = box
+                                cx = (bx0 + bx1) / 2
+                                bh = by1 - by0
+                                canvas.coords(act_id, cx, by0 + bh * 0.60)
+                                canvas.coords(sub_id, cx, by0 + bh * 0.80)
+                            canvas.itemconfig(
+                                act_id,
+                                text=line1,
+                                font=("Segoe UI", act_sz),
+                                fill=_DOWN_TEXT if pressed else _ACTION,
+                            )
+                            canvas.itemconfig(
+                                sub_id,
+                                text=line2,
+                                font=("Segoe UI", sub_sz),
+                                fill=_DOWN_TEXT if pressed else _ACTION,
+                            )
+                        else:
+                            if len(action_text) > 5:
+                                act_sz = max(6, int(act_sz * 0.78))
+                            if box is not None:
+                                bx0, by0, bx1, by1 = box
+                                canvas.coords(act_id, (bx0 + bx1) / 2, by0 + (by1 - by0) * 0.70)
+                            canvas.itemconfig(
+                                act_id,
+                                text=action_text,
+                                font=("Segoe UI", act_sz),
+                                fill=_DOWN_TEXT if pressed else _ACTION,
+                            )
+                            canvas.itemconfig(sub_id, text="")
+                    status.config(
+                        text=status_text(snap),
+                        fg="#7be495" if snap.armed else "#ff7b7b",
+                    )
             except tk.TclError:
                 return
             except Exception as exc:  # noqa: BLE001

@@ -372,9 +372,9 @@ def modifier_labels(snapshot: OverlaySnapshot) -> dict[int, str]:
     if snapshot.win_bend:
         labels[VK_LWIN] = "bend"
     if layout_keeps_daw_modifiers(snapshot.layout):
-        labels[VK_LCONTROL] = f"{_MINUS}2 oct"
-        labels[VK_LMENU] = f"{_MINUS}1 oct"
-        labels[VK_RCONTROL] = "+1 oct"
+        labels[VK_LCONTROL] = f"{_MINUS}2\n(top)"
+        labels[VK_LMENU] = f"{_MINUS}1\n(top)"
+        labels[VK_RCONTROL] = "+1\n(bottom)"
         if not snapshot.hall_velocity:
             labels[VK_RMENU] = "vel"
         if not snapshot.scale_fun_keys and snapshot.hall_velocity:
@@ -387,7 +387,7 @@ def modifier_labels(snapshot: OverlaySnapshot) -> dict[int, str]:
             for index, vk in enumerate(preset_vks):
                 if index < len(snapshot.velocity_presets):
                     labels[vk] = str(int(snapshot.velocity_presets[index]))
-        labels[VK_LEFT] = "+2 oct"
+        labels[VK_LEFT] = "+2\n(bottom)"
         labels[VK_UP] = "+oct"
         labels[VK_DOWN] = f"{_MINUS}oct"
     if snapshot.key_remaps:
@@ -435,15 +435,10 @@ def scale_overlay_fills(snapshot: OverlaySnapshot) -> dict[int, str]:
 
 
 def status_text(snapshot: OverlaySnapshot) -> str:
-    state = "ON" if snapshot.armed else "OFF"
-    line = f"{state}   {snapshot.layout}   transpose {snapshot.transpose:+d}"
-    if snapshot.visible and not snapshot.armed:
-        line += "   (disarmed — re-arm for F-row / notes)"
-    if snapshot.scale_light_enabled:
-        mode = snapshot.scale_mode.replace("_", " ")
-        names = _NOTE_FLATS if snapshot.settings_sharps_as_flats else _NOTE_NAMES
-        tonic = names[snapshot.scale_tonic_pc % 12]
-        line += f"   scale {tonic} {mode}"
+    if snapshot.armed:
+        line = f"ON  (Ctrl+Shift+A to disarm)   {snapshot.layout}"
+    else:
+        line = f"OFF  (Ctrl+Shift+A to arm)   {snapshot.layout}"
     if snapshot.scale_light_message:
         line += f"   {snapshot.scale_light_message}"
     return line

@@ -56,8 +56,8 @@ _ACTION_CHOICES: tuple[tuple[str, str], ...] = (
     ("oct_+1", "+1 Octave"),
     ("oct_+2", "+2 Octave"),
     ("sustain", "Sustain"),
-    ("cc", "MIDI CC (HE)"),
-    ("pitch_bend", "Pitch Bend (HE)"),
+    ("cc", "MIDI CC (Hall-Effect keyboard)"),
+    ("pitch_bend", "Pitch Bend (Hall-Effect keyboard)"),
     ("chord_slide", "MPE Chord Slide"),
     ("velocity_set", "Set Baseline Velocity"),
     ("velocity_delta", "Temp Velocity +/-"),
@@ -84,7 +84,7 @@ _SUS_ROW_ID_BY_LABEL = {label: rid for rid, label in _SUS_ROW_CHOICES}
 
 _SUS_MODE_CHOICES: tuple[tuple[str, str], ...] = (
     ("binary", "Binary (switch)"),
-    ("analog", "HE Analog (CC64)"),
+    ("analog", "Hall-Effect keyboard analog (CC 64)"),
 )
 _SUS_MODE_LABEL_BY_ID = dict(_SUS_MODE_CHOICES)
 _SUS_MODE_ID_BY_LABEL = {label: mid for mid, label in _SUS_MODE_CHOICES}
@@ -244,7 +244,7 @@ class KeyRemapPanel:
             oy = (height - LAYOUT_HEIGHT * unit) / 2.0
             gap = max(2.0, unit * 0.08)
             cap_px = max(7, min(14, int(unit * 0.22)))
-            act_px = max(7, min(13, int(unit * 0.20)))
+            act_px = max(6, min(10, int(unit * 0.16)))
             for key in KEYS:
                 rect, cap_id, act_id = self._items[key.vk]
                 x0 = ox + key.x * unit + gap / 2.0

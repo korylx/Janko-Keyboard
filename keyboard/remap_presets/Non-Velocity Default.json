@@ -1,0 +1,60 @@
+{
+  "name": "Non-Velocity Default",
+  "key_remaps": {
+    "33": {
+      "action": "pitch_bend",
+      "direction": "up",
+      "semitones_bend": 2.0,
+      "channel": null,
+      "fixed_bend": false
+    },
+    "34": {
+      "action": "pitch_bend",
+      "direction": "down",
+      "semitones_bend": 2.0,
+      "channel": null,
+      "fixed_bend": false
+    },
+    "46": {
+      "action": "cc",
+      "cc": 11,
+      "channel": null,
+      "invert": false
+    },
+    "119": {
+      "action": "velocity_set",
+      "velocity": 20
+    },
+    "120": {
+      "action": "velocity_set",
+      "velocity": 45
+    },
+    "121": {
+      "action": "velocity_set",
+      "velocity": 70
+    },
+    "122": {
+      "action": "velocity_set",
+      "velocity": 95
+    },
+    "123": {
+      "action": "velocity_set",
+      "velocity": 120
+    },
+    "162": {
+      "action": "octave_shift",
+      "semitones": -12,
+      "target_rows": "top"
+    },
+    "164": {
+      "action": "velocity_delta",
+      "velocity_delta": -24,
+      "target_rows": "both"
+    },
+    "165": {
+      "action": "velocity_delta",
+      "velocity_delta": 24,
+      "target_rows": "both"
+    }
+  }
+}

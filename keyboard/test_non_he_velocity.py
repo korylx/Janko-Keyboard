@@ -16,7 +16,7 @@ class VelocityRemapsAndSettingsTests(unittest.TestCase):
         r_set = parse_key_remap({"action": "velocity_set", "velocity": 95})
         self.assertEqual(r_set, KeyRemap(action="velocity_set", velocity=95))
         self.assertEqual(key_remap_to_dict(r_set), {"action": "velocity_set", "velocity": 95})
-        self.assertEqual(remap_short_label(r_set), "Vel=95")
+        self.assertEqual(remap_short_label(r_set), "V=95")
 
         r_delta = parse_key_remap(
             {"action": "velocity_delta", "velocity_delta": -18, "target_rows": "top"}

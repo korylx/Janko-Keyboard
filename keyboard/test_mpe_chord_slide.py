@@ -20,6 +20,7 @@ from mpe_chord_slide import (
 from remap_presets import (
     BUILTIN_PRESET_CHORD_SLIDE,
     BUILTIN_PRESET_DEFAULT,
+    BUILTIN_PRESET_HE,
     list_remap_preset_names,
     load_remap_preset,
     save_remap_preset,
@@ -37,7 +38,10 @@ class RemapAndPresetsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             pdir = Path(tmp)
             names = list_remap_preset_names(pdir)
-            self.assertEqual(names[:2], [BUILTIN_PRESET_DEFAULT, BUILTIN_PRESET_CHORD_SLIDE])
+            self.assertEqual(
+                names[:3],
+                [BUILTIN_PRESET_DEFAULT, BUILTIN_PRESET_HE, BUILTIN_PRESET_CHORD_SLIDE],
+            )
             legato = load_remap_preset(BUILTIN_PRESET_CHORD_SLIDE, pdir)
             self.assertEqual(legato[VK_RSHIFT], KeyRemap(action="chord_slide"))
             default = load_remap_preset(BUILTIN_PRESET_DEFAULT, pdir)

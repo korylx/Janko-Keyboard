@@ -57,6 +57,7 @@ class StartArmedTests(unittest.TestCase):
                 velocities={"default": 80},
                 layout="extended_janko",
                 hall_effect={"enabled": False},
+                key_remaps={},
                 start_armed=True,
             )
             self.assertTrue(ctl.enabled)
@@ -77,6 +78,7 @@ class StartArmedTests(unittest.TestCase):
                 velocities={"default": 80},
                 layout="extended_janko",
                 hall_effect={"enabled": False},
+                key_remaps={},
                 start_armed=False,
             )
             self.assertFalse(ctl.enabled)
@@ -102,6 +104,7 @@ class ArmChordModifierTests(unittest.TestCase):
                 velocities={"default": 80},
                 layout="extended_janko",
                 hall_effect={"enabled": False},
+                key_remaps={},
             )
             ctl.enabled = False
             ctl._tgl_lctrl = True
@@ -152,6 +155,7 @@ class ArmChordModifierTests(unittest.TestCase):
                 velocities={"default": 80},
                 layout="extended_janko",
                 hall_effect={"enabled": False},
+                key_remaps={},
             )
             ctl.enabled = True
             self.assertTrue(ctl._toggle_chord_modifiers_down())
@@ -178,6 +182,7 @@ class ReconcileSwallowedAltTests(unittest.TestCase):
                 velocities={"default": 80},
                 layout="extended_janko",
                 hall_effect={"enabled": False},
+                key_remaps={},
             )
             ctl.enabled = True
             ctl._lalt = True
@@ -206,6 +211,7 @@ class IngestDedupeTests(unittest.TestCase):
                 velocities={"default": 80},
                 layout="extended_janko",
                 hall_effect={"enabled": False},
+                key_remaps={},
             )
             ctl.enabled = True
             ctl._ingest_key(VK_MENU, 0, False, 0)
@@ -229,6 +235,7 @@ class IngestDedupeTests(unittest.TestCase):
                 velocities={"default": 80},
                 layout="extended_janko",
                 hall_effect={"enabled": False},
+                key_remaps={},
             )
             ctl.enabled = True
             ctl._ingest_key(VK_LMENU, 0, False, 0)
@@ -253,6 +260,7 @@ class IngestDedupeTests(unittest.TestCase):
                 velocities={"default": 80},
                 layout="extended_janko",
                 hall_effect={"enabled": False},
+                key_remaps={},
             )
             ctl.enabled = True
             ctl._ingest_key(VK_MENU, 0, False, 0)

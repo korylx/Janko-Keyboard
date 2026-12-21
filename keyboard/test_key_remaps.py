@@ -25,10 +25,10 @@ class KeyRemapsTests(unittest.TestCase):
 
     def test_octave_shift_round_trip_and_labels(self) -> None:
         for semi, rows, expected_label in (
-            (-24, "top", "\u22122 oct \u2191"),
-            (-12, "bottom", "\u22121 oct \u2193"),
-            (12, "both", "+1 oct \u2195"),
-            (24, "top", "+2 oct \u2191"),
+            (-24, "top", "\u22122\n(top)"),
+            (-12, "bottom", "\u22121\n(bottom)"),
+            (12, "both", "+1\n(all)"),
+            (24, "top", "+2\n(top)"),
         ):
             r = parse_key_remap({"action": "octave_shift", "semitones": semi, "target_rows": rows})
             self.assertIsNotNone(r)
