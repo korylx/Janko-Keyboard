@@ -55,6 +55,7 @@ OCTAVE_TARGET_ROWS = frozenset({"top", "bottom", "both"})
 SUSTAIN_TARGET_ROWS = frozenset({"both", "low", "high"})
 SUSTAIN_MODES = frozenset({"binary", "analog"})
 PITCH_DIRECTIONS = frozenset({"up", "down"})
+PITCH_CURVES = frozenset({"linear", "square"})
 
 _MINUS = "\u2212"
 
@@ -73,6 +74,7 @@ class KeyRemap:
     direction: str = "up"
     semitones_bend: float = 2.0
     fixed_bend: bool = False
+    curve: str = "linear"
     velocity: int = 80
     velocity_delta: int = 24
 
@@ -136,12 +138,16 @@ def parse_key_remap(raw: dict[str, Any] | None) -> KeyRemap | None:
             raise ValueError(f"Pitch bend semitones must be > 0, got {bend_semi}")
         ch = _parse_channel(raw.get("channel"))
         fixed = bool(raw.get("fixed_bend", False))
+        curve = str(raw.get("curve", "linear")).strip().lower()
+        if curve not in PITCH_CURVES:
+            raise ValueError(f"Pitch bend curve must be linear/square, got {curve!r}")
         return KeyRemap(
             action="pitch_bend",
             direction=direction,
             semitones_bend=bend_semi,
             channel=ch,
             fixed_bend=fixed,
+            curve=curve,
         )
 
     if action == "chord_slide":
@@ -193,6 +199,7 @@ def key_remap_to_dict(remap: KeyRemap) -> dict[str, Any]:
             "semitones_bend": float(remap.semitones_bend),
             "channel": remap.channel,
             "fixed_bend": bool(remap.fixed_bend),
+            "curve": remap.curve,
         }
     if remap.action == "chord_slide":
         return {"action": "chord_slide"}

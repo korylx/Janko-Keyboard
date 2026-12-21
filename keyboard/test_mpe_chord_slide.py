@@ -16,6 +16,7 @@ from mpe_chord_slide import (
     he_bottom_threshold,
     he_slide_progress,
     semitones_to_pb,
+    smooth_slide_progress,
 )
 from remap_presets import (
     BUILTIN_PRESET_CHORD_SLIDE,
@@ -116,7 +117,13 @@ class SlideMappingMathTests(unittest.TestCase):
 
 
 class ControllerChordSlideTests(unittest.TestCase):
-    def _make_ctl(self, *, hall_ready: bool = True, chord_slide_ms: int = 300):
+    def _make_ctl(
+        self,
+        *,
+        hall_ready: bool = True,
+        chord_slide_ms: int = 300,
+        chord_slide_smooth_ms: int = 0,
+    ):
         proc = MagicMock()
         analog = MagicMock()
         analog.ready = hall_ready
@@ -141,6 +148,7 @@ class ControllerChordSlideTests(unittest.TestCase):
                 layout="extended_janko",
                 mpe=True,
                 chord_slide_ms=chord_slide_ms,
+                chord_slide_smooth_ms=chord_slide_smooth_ms,
                 mpe_pb_range=48.0,
                 hall_analog=analog if hall_ready else None,
                 hall_effect={
@@ -355,6 +363,44 @@ class ControllerChordSlideTests(unittest.TestCase):
         self.assertEqual(ctl._held_notes, {})
         self.assertEqual(ctl._sustained, {})
         self.assertEqual(ctl._converged_voices, {})
+
+    def test_he_slide_smoothing_interpolates_and_snaps(self) -> None:
+        self.assertEqual(smooth_slide_progress(0.0, 0.8, 0.005, 0.0), 0.8)
+        mid = smooth_slide_progress(0.0, 1.0, 0.010, 20.0)
+        self.assertGreater(mid, 0.2)
+        self.assertLess(mid, 0.6)
+        self.assertEqual(smooth_slide_progress(0.999, 1.0, 0.010, 20.0), 1.0)
+
+        ctl, _midi, _raw = self._make_ctl(hall_ready=True, chord_slide_smooth_ms=25)
+        ctl.set_chord_slide_smooth_ms(40)
+        self.assertEqual(ctl.overlay_snapshot().settings_chord_slide_smooth_ms, 40)
+
+    def test_he_slide_smoothing_past_keyup_does_not_leave_stuck_notes(self) -> None:
+        ctl, midi, raw_by_vk = self._make_ctl(hall_ready=True, chord_slide_smooth_ms=30)
+        ctl._emit_new_note_on(0x41, 0, 60, 80)
+        raw_by_vk[VK_RSHIFT] = 790
+        ctl._poll_chord_slide_he()
+        ctl._release_note_key(0x41, 0)
+        ctl._emit_new_note_on(0x53, 0, 64, 80)
+
+        # Slide key starts releasing, then snaps all the way up (raw=20) while smoothing still ramps
+        raw_by_vk[VK_RSHIFT] = 400
+        ctl._poll_chord_slide_he()
+        raw_by_vk[VK_RSHIFT] = 20
+        ctl._poll_chord_slide_he()
+        # User releases target key 0x53 before smoothing finishes ramping to 1.0
+        ctl._release_note_key(0x53, 0)
+        # Smoothing finishes on subsequent polls -> must not leave 0x53 stuck in _sustained
+        for _ in range(40):
+            if ctl._slide_session is None:
+                break
+            time.sleep(0.005)
+            ctl._poll_chord_slide_he()
+        self.assertIsNone(ctl._slide_session)
+        self.assertFalse(ctl._chord_slide_down)
+        self.assertEqual(ctl._sustained, {})
+        self.assertEqual(ctl._held_notes, {})
+        midi.note_off.assert_called_once_with(60, channel=1)
 
 
 class NonHeKeyUpAndSustainTests(unittest.TestCase):

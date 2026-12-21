@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from mpe_chord_slide import he_bottom_threshold
 from mouse_cc import PITCH_CENTER
 from travel_curve import TravelCurve, cc127_from_raw_range, pitch_bend_from_raw_range
 
@@ -90,7 +91,9 @@ def hall_binding_set_down(
     binding.stroke_peak = max(0, raw)
     scale = hall_analog.travel_scale_max()
     effective_floor = binding.raw_min + binding.deadzone_raw
-    binding.press_ceiling = max(scale, binding.stroke_peak, effective_floor + 200)
+    binding.press_ceiling = max(
+        he_bottom_threshold(scale, effective_floor), effective_floor + 200
+    )
     hall_analog.set_key_pressed(binding.vk, True)
 
 
@@ -109,7 +112,7 @@ def _binding_raw_bounds(
 ) -> tuple[int, int, int]:
     binding.stroke_peak = max(binding.stroke_peak, raw)
     effective_floor = binding.raw_min + binding.deadzone_raw
-    raw_max = max(binding.press_ceiling, binding.stroke_peak, effective_floor + 1)
+    raw_max = max(binding.press_ceiling, effective_floor + 1)
     return binding.raw_min, effective_floor, raw_max
 
 
@@ -125,6 +128,24 @@ def compute_cc_for_binding(
             raw, raw_min, raw_max, binding.curve, deadzone_raw=binding.deadzone_raw
         )
     return hall_cc_value(binding, value), effective_floor
+
+
+def compute_pitch_semitones_for_binding(
+    binding: _HallPitchBinding, raw: int, release_raw: int
+) -> tuple[float, int]:
+    """Return ``(signed_semitones, effective_floor)`` for ``raw``."""
+    raw_min, effective_floor, raw_max = _binding_raw_bounds(binding, raw)
+    if raw <= release_raw or raw <= effective_floor:
+        return 0.0, effective_floor
+    floor = max(0, int(raw_min)) + max(0, int(binding.deadzone_raw))
+    ceiling = max(floor + 1, int(raw_max))
+    r = int(raw)
+    if r <= floor:
+        return 0.0, effective_floor
+    t = max(0.0, min(1.0, (r - floor) / float(ceiling - floor)))
+    t = binding.curve.normalized_travel(t)
+    signed = float(binding.direction) * float(binding.semitones) * t
+    return signed, effective_floor
 
 
 def compute_pitch_for_binding(

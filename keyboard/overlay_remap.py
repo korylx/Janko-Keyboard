@@ -135,6 +135,7 @@ class KeyRemapPanel:
         self._pb_semi_var: Any = None
         self._pb_ch_var: Any = None
         self._pb_fixed_var: Any = None
+        self._pb_curve_var: Any = None
         self._vel_set_var: Any = None
         self._vel_delta_var: Any = None
         self._vel_row_var: Any = None
@@ -500,7 +501,7 @@ class KeyRemapPanel:
         pb_semi_spin = tk.Spinbox(
             self._opt_pb_frame,
             from_=0.5,
-            to=24.0,
+            to=48.0,
             increment=0.5,
             format="%.1f",
             textvariable=self._pb_semi_var,
@@ -541,7 +542,23 @@ class KeyRemapPanel:
             fg=_STATUS_FG,
             selectcolor=_KEY,
             activebackground=_BG,
-        ).pack(side="left")
+        ).pack(side="left", padx=(0, 10))
+
+        tk.Label(self._opt_pb_frame, text="Curve:", bg=_BG, fg=_STATUS_FG).pack(
+            side="left", padx=(0, 4)
+        )
+        self._pb_curve_var = tk.StringVar(value="Linear")
+        pb_curve_box = ttk.Combobox(
+            self._opt_pb_frame,
+            textvariable=self._pb_curve_var,
+            values=["Linear", "Square (Whammy)"],
+            state="readonly",
+            width=15,
+        )
+        pb_curve_box.pack(side="left")
+        _attach_overlay_combobox(pb_curve_box, list_rows=2)
+        _no_takefocus(pb_curve_box)
+        pb_curve_box.bind("<<ComboboxSelected>>", lambda _e: self._on_editor_change())
 
         # Set baseline velocity options
         self._opt_vel_set_frame = tk.Frame(opts_host, bg=_BG)
@@ -734,11 +751,17 @@ class KeyRemapPanel:
         if aid == "pitch_bend":
             direction = "down" if self._pb_dir_var.get().strip().lower() == "down" else "up"
             try:
-                semi_b = max(0.5, min(24.0, float(self._pb_semi_var.get())))
+                semi_b = max(0.5, min(48.0, float(self._pb_semi_var.get())))
             except (TypeError, ValueError):
                 semi_b = 2.0
             ch = self._parse_channel_ui(self._pb_ch_var.get())
             fixed = bool(self._pb_fixed_var.get())
+            curve = (
+                "square"
+                if self._pb_curve_var is not None
+                and "square" in self._pb_curve_var.get().lower()
+                else "linear"
+            )
             self._controller.set_key_remap(
                 self._selected_vk,
                 {
@@ -747,6 +770,7 @@ class KeyRemapPanel:
                     "semitones_bend": semi_b,
                     "channel": ch,
                     "fixed_bend": fixed,
+                    "curve": curve,
                 },
             )
             return
@@ -878,6 +902,12 @@ class KeyRemapPanel:
                         "Auto" if sel_remap.channel is None else str(int(sel_remap.channel) + 1)
                     )
                     self._pb_fixed_var.set(1 if sel_remap.fixed_bend else 0)
+                    if self._pb_curve_var is not None:
+                        self._pb_curve_var.set(
+                            "Square (Whammy)"
+                            if sel_remap.curve == "square"
+                            else "Linear"
+                        )
                 elif sel_remap.action == "velocity_set":
                     self._vel_set_var.set(str(int(sel_remap.velocity)))
                 elif sel_remap.action == "velocity_delta":

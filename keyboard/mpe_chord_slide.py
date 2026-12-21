@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -31,6 +32,23 @@ def he_bottom_threshold(scale_max: int, top_threshold: int) -> int:
     scale = max(1, int(scale_max))
     margin = max(20, int(round(scale * 0.05)))
     return max(int(top_threshold) + 1, scale - margin)
+
+
+def smooth_slide_progress(
+    current: float, target: float, dt_s: float, tau_ms: float
+) -> float:
+    """Exponential low-pass filter on slide progress ``0.0..1.0``."""
+    tgt = max(0.0, min(1.0, float(target)))
+    cur = max(0.0, min(1.0, float(current)))
+    if tau_ms <= 0.0 or dt_s <= 0.0:
+        return tgt
+    alpha = 1.0 - math.exp(-float(dt_s) / (float(tau_ms) / 1000.0))
+    nxt = cur + alpha * (tgt - cur)
+    if tgt >= 1.0 and nxt >= 0.998:
+        return 1.0
+    if tgt <= 0.0 and nxt <= 0.002:
+        return 0.0
+    return max(0.0, min(1.0, nxt))
 
 
 @dataclass(frozen=True)
@@ -156,3 +174,4 @@ class MpeChordSlideSession:
     timed_t0: float = 0.0
     timed_duration_s: float = 0.3
     progress: float = 0.0
+    last_he_poll_s: float = 0.0

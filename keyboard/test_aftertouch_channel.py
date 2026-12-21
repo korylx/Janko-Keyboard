@@ -160,11 +160,11 @@ class MpeAndChannelAtControllerTests(unittest.TestCase):
         raw_by_vk[0x41] = 200
         ctl._emit_new_note_on(0x41, 0, 60, 80)
         stroke = ctl._aftertouch_stroke[(0, 0x41)]
-        # scale=800 -> press_ceiling=780 (20 raw buffer below scale)
-        self.assertEqual(stroke.press_ceiling, 780)
-        # Pressing past 780 (e.g. 820) hits 127 and does not raise ceiling back up
+        # scale=800 -> press_ceiling=760 (unified 5% / min 20 raw buffer below scale)
+        self.assertEqual(stroke.press_ceiling, 760)
+        # Pressing past 760 (e.g. 820) hits 127 and does not raise ceiling back up
         self.assertEqual(ctl._aftertouch_pressure_from_raw(820, stroke, 800), 127)
-        self.assertEqual(ctl._aftertouch_pressure_from_raw(780, stroke, 800), 127)
+        self.assertEqual(ctl._aftertouch_pressure_from_raw(760, stroke, 800), 127)
 
     def test_channel_at_disabled_by_default_in_non_mpe(self) -> None:
         ctl, midi, raw_by_vk = self._make_ctl(mpe=False, channel_at=False)

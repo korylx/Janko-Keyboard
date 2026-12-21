@@ -354,6 +354,7 @@ class MidiRuntime:
             space_sustain_both=space_sustain_both,
             mpe=bool(cfg.get("mpe", False)),
             chord_slide_ms=int(cfg.get("chord_slide_ms", 300)),
+            chord_slide_smooth_ms=int(cfg.get("chord_slide_smooth_ms", 20)),
             mpe_pb_range=float(cfg.get("mpe_pb_range", 48.0)),
             hall_analog=hall_reader,
             hall_effect=hall_cfg,

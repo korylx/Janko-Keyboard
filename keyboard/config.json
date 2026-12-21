@@ -10,6 +10,7 @@
   "dual_channel": true,
   "mpe": true,
   "chord_slide_ms": 300,
+  "chord_slide_smooth_ms": 30,
   "mpe_pb_range": 48,
   "channel_high_rows": 1,
   "space_sustain_both": true,
@@ -47,8 +48,7 @@
   },
   "hall_effect": {
     "enabled": true,
-    "input_mode": "feature",
-    "input_mrwode": "auto",
+    "input_mode": "auto",
     "board_id": 3123,
     "vid": 12625,
     "pid": 20521,
@@ -168,19 +168,32 @@
   },
   "debug": false,
   "key_remaps": {
+    "13": {
+      "action": "pitch_bend",
+      "direction": "down",
+      "semitones_bend": 12.0,
+      "channel": null,
+      "fixed_bend": false,
+      "curve": "square"
+    },
+    "32": {
+      "action": "chord_slide"
+    },
     "33": {
       "action": "pitch_bend",
       "direction": "up",
       "semitones_bend": 2.0,
       "channel": null,
-      "fixed_bend": false
+      "fixed_bend": false,
+      "curve": "square"
     },
     "34": {
       "action": "pitch_bend",
       "direction": "down",
       "semitones_bend": 2.0,
       "channel": null,
-      "fixed_bend": false
+      "fixed_bend": false,
+      "curve": "square"
     },
     "46": {
       "action": "cc",
@@ -208,6 +221,9 @@
       "action": "velocity_set",
       "velocity": 120
     },
+    "161": {
+      "action": "chord_slide"
+    },
     "162": {
       "action": "octave_shift",
       "semitones": -12,
@@ -220,6 +236,14 @@
     },
     "165": {
       "action": "chord_slide"
+    },
+    "220": {
+      "action": "pitch_bend",
+      "direction": "up",
+      "semitones_bend": 12.0,
+      "channel": null,
+      "fixed_bend": false,
+      "curve": "square"
     }
   }
 }

@@ -22,6 +22,7 @@ from mpe_chord_slide import (
     he_bottom_threshold,
     he_slide_progress,
     semitones_to_pb,
+    smooth_slide_progress,
 )
 from key_remaps import (
     KeyRemap,
@@ -57,6 +58,7 @@ from hall_expression import (
     _HallPitchBinding,
     compute_cc_for_binding,
     compute_pitch_for_binding,
+    compute_pitch_semitones_for_binding,
     hall_binding_release,
     hall_binding_set_down,
     hall_cc_binding_from_config,
@@ -215,6 +217,7 @@ class KeyboardController:
         space_sustain_both: bool = True,
         mpe: bool = False,
         chord_slide_ms: int = 300,
+        chord_slide_smooth_ms: int = 20,
         mpe_pb_range: float = 48.0,
         hall_analog: Any | None = None,
         hall_effect: dict | None = None,
@@ -391,12 +394,14 @@ class KeyboardController:
         self.mpe = bool(mpe)
         self._mpe = MpeChannelAllocator()
         self._chord_slide_ms = max(50, min(2000, int(chord_slide_ms)))
+        self._chord_slide_smooth_ms = max(0, min(100, int(chord_slide_smooth_ms)))
         self._mpe_pb_range = max(1.0, min(96.0, float(mpe_pb_range)))
         self._slide_session: MpeChordSlideSession | None = None
         self._converged_voices: dict[
             tuple[int, int], list[tuple[int, int, tuple[int, int]]]
         ] = {}
         self._voice_bend_st: dict[tuple[int, int], float] = {}
+        self._whammy_bend_st: float = 0.0
         self._slide_alloc_seq = 0
         self._sync_midi_channel_list()
         self._raw = None
@@ -475,7 +480,9 @@ class KeyboardController:
         scale = self._hall_analog.travel_scale_max()
         effective_floor = self._aftertouch_raw_min + self._aftertouch_deadzone_raw
         if self.mpe:
-            press_ceiling = max(scale - 20, effective_floor + 200)
+            press_ceiling = max(
+                he_bottom_threshold(scale, effective_floor), effective_floor + 200
+            )
         else:
             press_ceiling = max(scale, stroke_peak, effective_floor + 200)
         self._aftertouch_stroke[key] = _AftertouchStroke(
@@ -743,6 +750,14 @@ class KeyboardController:
             self._config_ref["chord_slide_ms"] = val
             self._persist_config()
 
+    def set_chord_slide_smooth_ms(self, ms: int) -> None:
+        val = max(0, min(100, int(ms)))
+        with self._lock:
+            self._chord_slide_smooth_ms = val
+        if self._config_ref is not None:
+            self._config_ref["chord_slide_smooth_ms"] = val
+            self._persist_config()
+
     def set_hall_enabled(self, enabled: bool) -> None:
         val = bool(enabled)
         with self._lock:
@@ -845,7 +860,9 @@ class KeyboardController:
             for b in self._hall_cc_bindings:
                 b.curve = new_curve
             for b in self._hall_pitch_bindings:
-                b.curve = new_curve
+                b.curve = TravelCurve.from_dict(
+                    {**vel_block, "deadzone": dz, "curve": b.curve.curve}
+                )
         if self._config_ref is not None:
             he = self._config_ref.setdefault("hall_effect", {})
             if isinstance(he, dict):
@@ -924,10 +941,17 @@ class KeyboardController:
                 self._remap_cc_by_vk[vk] = b
                 self._hall_cc_bindings.append(b)
             elif remap.action == "pitch_bend":
+                pb_curve = TravelCurve.from_dict(
+                    {
+                        **vel_block,
+                        "deadzone": self._continuous_deadzone,
+                        "curve": remap.curve,
+                    }
+                )
                 bp = _HallPitchBinding(
                     vk=vk,
                     channel=remap.channel,
-                    curve=curve,
+                    curve=pb_curve,
                     raw_min=self._hall_rest_raw,
                     deadzone_raw=dz_raw,
                     semitones=float(remap.semitones_bend),
@@ -1219,7 +1243,9 @@ class KeyboardController:
         scale = self._hall_analog.travel_scale_max()
         rel = self._effective_release_raw()
         bot = he_bottom_threshold(scale, rel)
-        if not self._chord_slide_down:
+        if not self._chord_slide_down and (
+            self._slide_session is None or not self._slide_session.started
+        ):
             for vk in self._chord_slide_vks:
                 _t, raw, slot = self._hall_analog.read_travel_detail(vk)
                 if slot >= 0 and raw >= bot:
@@ -1235,17 +1261,32 @@ class KeyboardController:
         _t, raw, slot = self._hall_analog.read_travel_detail(vk)
         if slot < 0:
             return
-        t = he_slide_progress(raw, bot, rel)
+        raw_t = he_slide_progress(raw, bot, rel)
         sess = self._slide_session
         if sess is not None:
-            if not sess.started and t > 0.0 and sess.targets:
+            if not sess.started and raw_t > 0.0 and sess.targets:
                 self._start_chord_slide_session()
             if sess.started:
+                if raw_t >= 1.0:
+                    self._chord_slide_down = False
+                now = time.monotonic()
+                dt_s = (
+                    0.005
+                    if sess.last_he_poll_s <= 0.0
+                    else max(0.0005, min(0.05, now - sess.last_he_poll_s))
+                )
+                sess.last_he_poll_s = now
+                t = smooth_slide_progress(
+                    sess.progress, raw_t, dt_s, self._chord_slide_smooth_ms
+                )
                 self._apply_chord_slide_progress(t)
-                if t >= 1.0:
-                    self._finish_chord_slide_session()
+                if t >= 1.0 or (
+                    raw_t >= 1.0 and all(v.released for v in sess.voices)
+                ):
                     self._chord_slide_down = False
                     self._chord_slide_he_latched_vk = None
+                    self._finish_chord_slide_session()
+                    self._flush_sustained_without_active_pedal()
         elif raw <= rel:
             self._chord_slide_down = False
             self._chord_slide_he_latched_vk = None
@@ -1655,6 +1696,10 @@ class KeyboardController:
                 if old_sustained is not None:
                     self.midi.note_off(old_sustained, channel=ch)
             self.midi.channel_aftertouch(0, ch)
+            if abs(self._whammy_bend_st) > 1e-6:
+                self.midi.pitch_bend(
+                    semitones_to_pb(self._whammy_bend_st, self._mpe_pb_range), ch
+                )
         else:
             ch = self._channel_for_vk(vk, device)
         self.midi.note_on(note, vel, ch)
@@ -1929,6 +1974,7 @@ class KeyboardController:
         self._held_notes.clear()
         self._mpe.clear()
         self._voice_bend_st.clear()
+        self._whammy_bend_st = 0.0
         self._chord_slide_down = False
         self._chord_slide_he_latched_vk = None
         self._last_aftertouch.clear()
@@ -2736,6 +2782,7 @@ class KeyboardController:
                 settings_aftertouch_start_pct=int(self._aftertouch_start_pct),
                 settings_aftertouch_end_pct=int(self._aftertouch_end_pct),
                 settings_chord_slide_ms=int(self._chord_slide_ms),
+                settings_chord_slide_smooth_ms=int(self._chord_slide_smooth_ms),
                 settings_space_pedal_enabled=bool(self._space_pedal_enabled),
                 settings_space_pedal_invert=bool(self._space_invert),
                 settings_overlay_always_on_top=bool(self._overlay_always_on_top),
@@ -3184,7 +3231,24 @@ class KeyboardController:
                     self._update_space_cc_sustain_state(0)
                     self._sync_space_sustain_latch()
 
+    def _apply_whammy_mpe_bend(self, signed_st: float) -> None:
+        self._whammy_bend_st = float(signed_st)
+        for key in list(self._held_notes) + list(self._sustained):
+            ch = self._mpe.channel_for(key)
+            if ch is None:
+                continue
+            base_st = self._voice_bend_st.get(key, 0.0)
+            pb = semitones_to_pb(base_st + signed_st, self._mpe_pb_range)
+            self.midi.pitch_bend(pb, ch)
+        for extras in self._converged_voices.values():
+            for _note, ch, alloc_key in extras:
+                base_st = self._voice_bend_st.get(alloc_key, 0.0)
+                pb = semitones_to_pb(base_st + signed_st, self._mpe_pb_range)
+                self.midi.pitch_bend(pb, ch)
+
     def _poll_hall_pitch(self) -> None:
+        if not self._hall_pitch_poll_order:
+            return
         for pb in self._hall_pitch_poll_order:
             if pb.fixed_bend or pb.down:
                 continue
@@ -3193,42 +3257,53 @@ class KeyboardController:
             if pb_slot >= 0 and pb_raw > pb_floor and pb_raw > self._hall_release_raw:
                 self._hall_binding_set_down(pb)
                 pb.last_pitch = -1
-        binding = self._active_hall_pitch_binding()
-        if binding is None:
-            return
-        ch = (
-            binding.channel
-            if binding.channel is not None
-            else self._lead_channel()
-        )
-        if binding.fixed_bend:
+
+        mpe_total_st = 0.0
+        any_mpe_pb = False
+        ch_totals: dict[int, tuple[float, float]] = {}  # ch -> (sum_st, max_range)
+        for binding in self._hall_pitch_poll_order:
             if not binding.down:
-                return
-            pitch = 0 if binding.direction < 0 else PITCH_MAX
-            if pitch != binding.last_pitch:
+                continue
+            is_mpe_whammy = self.mpe and binding.channel is None
+            if binding.fixed_bend:
+                signed_st = float(binding.direction) * float(binding.semitones)
+            else:
+                _travel, raw, slot = self._hall_analog.read_travel_detail(binding.vk)
+                if slot < 0:
+                    continue
+                signed_st, _floor = compute_pitch_semitones_for_binding(
+                    binding, raw, self._hall_release_raw
+                )
+                if raw <= self._hall_release_raw and not self._vk_physical_down(binding.vk):
+                    hall_binding_release(binding, self._hall_analog)
+            if is_mpe_whammy:
+                mpe_total_st += signed_st
+                any_mpe_pb = True
+            else:
+                ch = (
+                    binding.channel
+                    if binding.channel is not None
+                    else self._lead_channel()
+                )
+                prev_st, prev_rng = ch_totals.get(ch, (0.0, 2.0))
+                ch_totals[ch] = (
+                    prev_st + signed_st,
+                    max(prev_rng, float(binding.semitones)),
+                )
+
+        if any_mpe_pb or abs(self._whammy_bend_st) > 1e-6:
+            pitch = semitones_to_pb(mpe_total_st, self._mpe_pb_range)
+            if abs(mpe_total_st - self._whammy_bend_st) > 1e-4 or pitch != self._last_pitch:
+                self._pitch = float(pitch)
+                self._apply_whammy_mpe_bend(mpe_total_st)
+                self._last_pitch = pitch
+
+        for ch, (total_st, pb_rng) in ch_totals.items():
+            pitch = semitones_to_pb(total_st, pb_rng)
+            if pitch != self._last_pitch:
                 self._pitch = float(pitch)
                 self.midi.pitch_bend(pitch, ch)
                 self._last_pitch = pitch
-                binding.last_pitch = pitch
-            return
-        _travel, raw, slot = self._hall_analog.read_travel_detail(binding.vk)
-        if slot < 0:
-            return
-        pitch, effective_floor = compute_pitch_for_binding(
-            binding, raw, self._hall_release_raw
-        )
-        if pitch != binding.last_pitch:
-            self._pitch = float(pitch)
-            self.midi.pitch_bend(pitch, ch)
-            self._last_pitch = pitch
-            binding.last_pitch = pitch
-            if binding.debug or self.debug or self._hall_log:
-                self.on_status(
-                    f"  pitch vk={binding.vk} raw={raw} floor={effective_floor} "
-                    f"dir={binding.direction}→{pitch}"
-                )
-        if raw <= self._hall_release_raw and not self._vk_physical_down(binding.vk):
-            hall_binding_release(binding, self._hall_analog)
 
     def _send_hall_cc_value(self, binding: _HallCcBinding, value: int) -> None:
         mapped = self._hall_cc_value(binding, value)
@@ -3245,13 +3320,16 @@ class KeyboardController:
     def _send_hall_pitch_center(self, binding: _HallPitchBinding) -> None:
         if binding.last_pitch == PITCH_CENTER:
             return
-        ch = (
-            binding.channel
-            if binding.channel is not None
-            else self._lead_channel()
-        )
         self._pitch = float(PITCH_CENTER)
-        self.midi.pitch_bend(PITCH_CENTER, ch)
+        if self.mpe and binding.channel is None:
+            self._apply_whammy_mpe_bend(0.0)
+        else:
+            ch = (
+                binding.channel
+                if binding.channel is not None
+                else self._lead_channel()
+            )
+            self.midi.pitch_bend(PITCH_CENTER, ch)
         self._last_pitch = PITCH_CENTER
         binding.last_pitch = PITCH_CENTER
 
@@ -3264,7 +3342,10 @@ class KeyboardController:
             return False
         if is_up:
             hall_binding_release(binding, self._hall_analog)
-            self._send_hall_pitch_center(binding)
+            if self._active_hall_pitch_binding() is not None:
+                self._poll_hall_pitch()
+            else:
+                self._send_hall_pitch_center(binding)
             binding.last_pitch = -1
             return True
         self._hall_binding_set_down(binding)
