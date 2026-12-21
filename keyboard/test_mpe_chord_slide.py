@@ -402,6 +402,42 @@ class ControllerChordSlideTests(unittest.TestCase):
         self.assertEqual(ctl._held_notes, {})
         midi.note_off.assert_called_once_with(60, channel=1)
 
+    def test_additive_legato_slide_without_releasing_first_chord(self) -> None:
+        ctl, midi, _raw = self._make_ctl(hall_ready=False, chord_slide_ms=40)
+        # Hold C maj (60, 64, 67), press Slide down, keep C maj held, add D5 (74), release Slide
+        ctl._emit_new_note_on(0x41, 0, 60, 80)
+        ctl._emit_new_note_on(0x53, 0, 64, 80)
+        ctl._emit_new_note_on(0x44, 0, 67, 80)
+        ctl._handle_remapped_key(VK_RSHIFT, False)
+        midi.reset_mock()
+        ctl._emit_new_note_on(0x46, 0, 74, 85)  # D5 added while C maj still held
+        midi.note_on.assert_not_called()  # swallowed until slide starts
+        ctl._handle_remapped_key(VK_RSHIFT, True)
+        # Branched voice D5 (74) enters pre-bent -7 st (at G4=67) on ch 4
+        midi.pitch_bend.assert_any_call(semitones_to_pb(-7.0, 48.0), 4)
+        midi.note_on.assert_called_once_with(74, 85, 4)
+        time.sleep(0.08)
+        with ctl._lock:
+            self.assertIsNone(ctl._slide_session)
+            self.assertEqual(set(ctl._held_notes.keys()), {(0, 0x41), (0, 0x53), (0, 0x44), (0, 0x46)})
+
+    def test_additive_legato_with_partial_release_before_slide_up(self) -> None:
+        ctl, midi, _raw = self._make_ctl(hall_ready=False, chord_slide_ms=40)
+        # Hold C4 (60), E4 (64), G4 (67) -> Slide down -> add D5 (74) -> release C4 -> Slide up
+        ctl._emit_new_note_on(0x41, 0, 60, 80)
+        ctl._emit_new_note_on(0x53, 0, 64, 80)
+        ctl._emit_new_note_on(0x44, 0, 67, 80)
+        ctl._handle_remapped_key(VK_RSHIFT, False)
+        ctl._emit_new_note_on(0x46, 0, 74, 85)
+        ctl._release_note_key(0x41, 0)  # C4 drops out -> targets become {64, 67, 74}
+        ctl._handle_remapped_key(VK_RSHIFT, True)
+        time.sleep(0.08)
+        # C4 (ch 1) bent +4 st to E4, E4 (ch 2) bent +3 st to G4, G4 (ch 3) bent +7 st to D5
+        ch1_bends = [c.args[0] for c in midi.pitch_bend.call_args_list if c.args[1] == 1]
+        ch3_bends = [c.args[0] for c in midi.pitch_bend.call_args_list if c.args[1] == 3]
+        self.assertEqual(ch1_bends[-1], semitones_to_pb(4.0, 48.0))
+        self.assertEqual(ch3_bends[-1], semitones_to_pb(7.0, 48.0))
+
 
 class NonHeKeyUpAndSustainTests(unittest.TestCase):
     def _make_non_he_ctl(self):

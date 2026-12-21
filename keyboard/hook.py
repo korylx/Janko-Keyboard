@@ -1298,37 +1298,53 @@ class KeyboardController:
         if not self.mpe or not self._chord_slide_down:
             return False
         if self._slide_session is None:
-            if self._held_notes or not self._sustained:
+            if not self._held_notes and not self._sustained:
                 return False
             origin: list[OriginVoice] = []
-            for okey, onote in list(self._sustained.items()):
-                och = self._channel_for_key(okey)
-                self._sustained.pop(okey, None)
-                obend = self._voice_bend_st.pop(okey, 0.0)
-                slide_key = self._next_slide_alloc_key(okey[1])
-                self._mpe.reassign(okey, slide_key)
-                origin.append(
-                    OriginVoice(
-                        key=slide_key,
-                        note=onote,
-                        channel=och,
-                        current_bend_st=obend,
-                    )
-                )
-                for cnote, cch, calloc in self._converged_voices.pop(okey, ()):
-                    cbend = self._voice_bend_st.pop(calloc, 0.0)
-                    slide_ckey = self._next_slide_alloc_key(okey[1])
-                    self._mpe.reassign(calloc, slide_ckey)
+            seeded_targets: dict[tuple[int, int], TargetKey] = {}
+
+            def _capture_source(
+                source: dict[tuple[int, int], int], *, seed_target: bool
+            ) -> None:
+                for okey, onote in list(source.items()):
+                    och = self._channel_for_key(okey)
+                    source.pop(okey, None)
+                    obend = self._voice_bend_st.pop(okey, 0.0)
+                    slide_key = self._next_slide_alloc_key(okey[1])
+                    self._mpe.reassign(okey, slide_key)
                     origin.append(
                         OriginVoice(
-                            key=slide_ckey,
-                            note=cnote,
-                            channel=cch,
-                            current_bend_st=cbend,
+                            key=slide_key,
+                            note=onote,
+                            channel=och,
+                            current_bend_st=obend,
                         )
                     )
+                    for cnote, cch, calloc in self._converged_voices.pop(okey, ()):
+                        cbend = self._voice_bend_st.pop(calloc, 0.0)
+                        slide_ckey = self._next_slide_alloc_key(okey[1])
+                        self._mpe.reassign(calloc, slide_ckey)
+                        origin.append(
+                            OriginVoice(
+                                key=slide_ckey,
+                                note=cnote,
+                                channel=cch,
+                                current_bend_st=cbend,
+                            )
+                        )
+                    if seed_target:
+                        self._last_aftertouch.pop(okey, None)
+                        self._aftertouch_stroke.pop(okey, None)
+                        eff_note = max(0, min(127, int(round(onote + obend))))
+                        seeded_targets[okey] = TargetKey(
+                            key=okey, note=eff_note, velocity=80, held=True
+                        )
+
+            _capture_source(self._sustained, seed_target=False)
+            _capture_source(self._held_notes, seed_target=True)
             self._slide_session = MpeChordSlideSession(
                 origin=origin,
+                targets=seeded_targets,
                 timed_duration_s=self._chord_slide_ms / 1000.0,
             )
         if self._slide_session.started:
