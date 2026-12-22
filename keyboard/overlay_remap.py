@@ -8,6 +8,7 @@ from key_remaps import (
     KeyRemap,
     is_protected_vk,
     key_remap_to_dict,
+    next_unused_cc,
     parse_key_remap,
     parse_key_remaps_config,
     remap_short_label,
@@ -59,6 +60,8 @@ _ACTION_CHOICES: tuple[tuple[str, str], ...] = (
     ("cc", "MIDI CC (Hall-Effect keyboard)"),
     ("pitch_bend", "Pitch Bend (Hall-Effect keyboard)"),
     ("chord_slide", "MPE Chord Slide"),
+    ("legato_glide", "Legato Glide"),
+    ("freeze_cc", "Freeze CC"),
     ("velocity_set", "Set Baseline Velocity"),
     ("velocity_delta", "Temp Velocity +/-"),
     ("off", "Off (Disabled)"),
@@ -100,6 +103,8 @@ def remap_fill_and_edge(remap: KeyRemap | None) -> tuple[str, str]:
         "octave_shift",
         "sustain",
         "chord_slide",
+        "legato_glide",
+        "freeze_cc",
         "velocity_set",
         "velocity_delta",
     ):
@@ -131,6 +136,7 @@ class KeyRemapPanel:
         self._cc_num_var: Any = None
         self._cc_ch_var: Any = None
         self._cc_inv_var: Any = None
+        self._cc_curve_var: Any = None
         self._pb_dir_var: Any = None
         self._pb_semi_var: Any = None
         self._pb_ch_var: Any = None
@@ -160,7 +166,13 @@ class KeyRemapPanel:
         import tkinter.ttk as ttk
 
         top = container
+        self._top = container
         self._last_sig = None
+        self._last_remaps: dict[int, KeyRemap] = {}
+        self._cc_spin: Any = None
+        self._pb_semi_spin: Any = None
+        self._vel_set_spin: Any = None
+        self._vel_delta_spin: Any = None
 
         # Header showing selected key clearly
         hdr = tk.Frame(top, bg="#252525", padx=10, pady=6)
@@ -382,8 +394,12 @@ class KeyRemapPanel:
             command=self._on_editor_change,
         )
         cc_spin.pack(side="left", padx=(0, 10))
+        self._cc_spin = cc_spin
         cc_spin.bind("<Return>", lambda _e: self._on_editor_change())
         cc_spin.bind("<FocusOut>", lambda _e: self._on_editor_change())
+        self._cc_num_var.trace_add(
+            "write", lambda *_a: self._on_typed_int(self._cc_num_var, 0, 127)
+        )
 
         tk.Label(self._opt_cc_frame, text="Channel:", bg=_BG, fg=_STATUS_FG).pack(
             side="left", padx=(0, 4)
@@ -412,7 +428,23 @@ class KeyRemapPanel:
             fg=_STATUS_FG,
             selectcolor=_KEY,
             activebackground=_BG,
-        ).pack(side="left")
+        ).pack(side="left", padx=(0, 10))
+
+        tk.Label(self._opt_cc_frame, text="Curve:", bg=_BG, fg=_STATUS_FG).pack(
+            side="left", padx=(0, 4)
+        )
+        self._cc_curve_var = tk.StringVar(value="Linear")
+        cc_curve_box = ttk.Combobox(
+            self._opt_cc_frame,
+            textvariable=self._cc_curve_var,
+            values=["Linear", "Square (Whammy)"],
+            state="readonly",
+            width=15,
+        )
+        cc_curve_box.pack(side="left")
+        _attach_overlay_combobox(cc_curve_box, list_rows=2)
+        _no_takefocus(cc_curve_box)
+        cc_curve_box.bind("<<ComboboxSelected>>", lambda _e: self._on_editor_change())
 
         # Set baseline velocity options
         self._opt_vel_set_frame = tk.Frame(opts_host, bg=_BG)
@@ -434,8 +466,12 @@ class KeyRemapPanel:
             command=self._on_editor_change,
         )
         vel_set_spin.pack(side="left")
+        self._vel_set_spin = vel_set_spin
         vel_set_spin.bind("<Return>", lambda _e: self._on_editor_change())
         vel_set_spin.bind("<FocusOut>", lambda _e: self._on_editor_change())
+        self._vel_set_var.trace_add(
+            "write", lambda *_a: self._on_typed_int(self._vel_set_var, 1, 127)
+        )
 
         # Temporary velocity +/- options
         self._opt_vel_delta_frame = tk.Frame(opts_host, bg=_BG)
@@ -457,8 +493,12 @@ class KeyRemapPanel:
             command=self._on_editor_change,
         )
         vel_delta_spin.pack(side="left", padx=(0, 10))
+        self._vel_delta_spin = vel_delta_spin
         vel_delta_spin.bind("<Return>", lambda _e: self._on_editor_change())
         vel_delta_spin.bind("<FocusOut>", lambda _e: self._on_editor_change())
+        self._vel_delta_var.trace_add(
+            "write", lambda *_a: self._on_typed_int(self._vel_delta_var, -127, 127)
+        )
 
         tk.Label(
             self._opt_vel_delta_frame, text="Target rows:", bg=_BG, fg=_STATUS_FG
@@ -513,8 +553,12 @@ class KeyRemapPanel:
             command=self._on_editor_change,
         )
         pb_semi_spin.pack(side="left", padx=(0, 10))
+        self._pb_semi_spin = pb_semi_spin
         pb_semi_spin.bind("<Return>", lambda _e: self._on_editor_change())
         pb_semi_spin.bind("<FocusOut>", lambda _e: self._on_editor_change())
+        self._pb_semi_var.trace_add(
+            "write", lambda *_a: self._on_typed_float(self._pb_semi_var, 0.5, 48.0)
+        )
 
         tk.Label(self._opt_pb_frame, text="Channel:", bg=_BG, fg=_STATUS_FG).pack(
             side="left", padx=(0, 4)
@@ -580,8 +624,12 @@ class KeyRemapPanel:
             command=self._on_editor_change,
         )
         vel_set_spin.pack(side="left")
+        self._vel_set_spin = vel_set_spin
         vel_set_spin.bind("<Return>", lambda _e: self._on_editor_change())
         vel_set_spin.bind("<FocusOut>", lambda _e: self._on_editor_change())
+        self._vel_set_var.trace_add(
+            "write", lambda *_a: self._on_typed_int(self._vel_set_var, 1, 127)
+        )
 
         # Temporary velocity +/- options
         self._opt_vel_delta_frame = tk.Frame(opts_host, bg=_BG)
@@ -603,8 +651,12 @@ class KeyRemapPanel:
             command=self._on_editor_change,
         )
         vel_delta_spin.pack(side="left", padx=(0, 10))
+        self._vel_delta_spin = vel_delta_spin
         vel_delta_spin.bind("<Return>", lambda _e: self._on_editor_change())
         vel_delta_spin.bind("<FocusOut>", lambda _e: self._on_editor_change())
+        self._vel_delta_var.trace_add(
+            "write", lambda *_a: self._on_typed_int(self._vel_delta_var, -127, 127)
+        )
 
         tk.Label(
             self._opt_vel_delta_frame, text="Target rows:", bg=_BG, fg=_STATUS_FG
@@ -646,6 +698,35 @@ class KeyRemapPanel:
         elif aid == "velocity_delta" and self._opt_vel_delta_frame is not None:
             self._opt_vel_delta_frame.pack(fill="x")
 
+    def _on_typed_int(self, var: Any, lo: int, hi: int) -> None:
+        if self._syncing:
+            return
+        text = var.get().strip()
+        if not text or text in ("-", "+"):
+            return
+        try:
+            val = int(text)
+        except ValueError:
+            return
+        if lo <= val <= hi:
+            self._on_editor_change()
+
+    def _on_typed_float(self, var: Any, lo: float, hi: float) -> None:
+        if self._syncing:
+            return
+        text = var.get().strip()
+        if not text or text.endswith("."):
+            return
+        try:
+            val = float(text)
+        except ValueError:
+            return
+        if lo <= val <= hi:
+            self._on_editor_change()
+
+    def commit_pending(self) -> None:
+        self._on_editor_change()
+
     def _select_key(self, vk: int) -> None:
         self._selected_vk = int(vk)
         try:
@@ -681,11 +762,86 @@ class KeyRemapPanel:
         self._controller.apply_key_remaps(remaps)
         self._select_key(self._selected_vk)
 
+    def _ask_preset_name(self, parent_win: Any) -> str | None:
+        import tkinter as tk
+
+        result: dict[str, str | None] = {"name": None}
+        dlg = tk.Toplevel(parent_win)
+        dlg.title("Create Preset")
+        dlg.configure(bg=_BG)
+        dlg.resizable(False, False)
+
+        tk.Label(dlg, text="Preset name:", bg=_BG, fg=_STATUS_FG).pack(
+            padx=14, pady=(12, 4), anchor="w"
+        )
+        name_var = tk.StringVar()
+        entry = tk.Entry(
+            dlg,
+            textvariable=name_var,
+            width=28,
+            bg=_KEY,
+            fg=_CAP,
+            insertbackground=_CAP,
+            highlightthickness=1,
+            highlightbackground=_KEY_EDGE,
+            bd=1,
+            relief="solid",
+        )
+        entry.pack(padx=14, pady=(0, 10))
+
+        btn_row = tk.Frame(dlg, bg=_BG)
+        btn_row.pack(padx=14, pady=(0, 12), fill="x")
+
+        def on_ok(_e: object = None) -> None:
+            result["name"] = name_var.get()
+            dlg.destroy()
+
+        def on_cancel(_e: object = None) -> None:
+            dlg.destroy()
+
+        tk.Button(
+            btn_row,
+            text="Save",
+            command=on_ok,
+            bg=_KEY,
+            fg=_CAP,
+            activebackground=_KEY_EDGE,
+            activeforeground=_CAP,
+            relief="solid",
+            bd=1,
+            width=8,
+        ).pack(side="right", padx=(6, 0))
+        tk.Button(
+            btn_row,
+            text="Cancel",
+            command=on_cancel,
+            bg=_KEY,
+            fg=_STATUS_FG,
+            activebackground=_KEY_EDGE,
+            activeforeground=_CAP,
+            relief="solid",
+            bd=1,
+            width=8,
+        ).pack(side="right")
+
+        dlg.bind("<Return>", on_ok)
+        dlg.bind("<Escape>", on_cancel)
+        dlg.update_idletasks()
+        px = parent_win.winfo_rootx() + (parent_win.winfo_width() - dlg.winfo_reqwidth()) // 2
+        py = parent_win.winfo_rooty() + (parent_win.winfo_height() - dlg.winfo_reqheight()) // 2
+        dlg.geometry(f"+{max(0, px)}+{max(0, py)}")
+        dlg.attributes("-topmost", True)
+        dlg.lift()
+        dlg.grab_set()
+        entry.focus_force()
+        parent_win.wait_window(dlg)
+        return result["name"]
+
     def _on_create_preset(self) -> None:
         import tkinter.messagebox as mb
-        import tkinter.simpledialog as sd
 
-        name = sd.askstring("Create Preset", "Preset name:", parent=self._top)
+        parent_win = self._top.winfo_toplevel()
+        name = self._ask_preset_name(parent_win)
         if not name or not name.strip():
             return
         try:
@@ -693,7 +849,7 @@ class KeyRemapPanel:
             remaps = parse_key_remaps_config(dict(snap.key_remaps))
             save_remap_preset(name, remaps)
         except Exception as exc:
-            mb.showerror("Preset Error", str(exc), parent=self._top)
+            mb.showerror("Preset Error", str(exc), parent=parent_win)
             return
         names = list_remap_preset_names()
         if self._preset_box is not None:
@@ -737,15 +893,30 @@ class KeyRemapPanel:
             )
             return
         if aid == "cc":
-            try:
-                cc_num = max(0, min(127, int(self._cc_num_var.get())))
-            except (TypeError, ValueError):
-                cc_num = 11
+            prev = self._last_remaps.get(self._selected_vk)
+            if prev is None or prev.action != "cc":
+                cc_num = next_unused_cc(self._last_remaps)
+                self._syncing = True
+                try:
+                    self._cc_num_var.set(str(cc_num))
+                finally:
+                    self._syncing = False
+            else:
+                try:
+                    cc_num = max(0, min(127, int(self._cc_num_var.get())))
+                except (TypeError, ValueError):
+                    cc_num = int(prev.cc)
             ch = self._parse_channel_ui(self._cc_ch_var.get())
             inv = bool(self._cc_inv_var.get())
+            curve = (
+                "square"
+                if self._cc_curve_var is not None
+                and "square" in self._cc_curve_var.get().lower()
+                else "linear"
+            )
             self._controller.set_key_remap(
                 self._selected_vk,
-                {"action": "cc", "cc": cc_num, "channel": ch, "invert": inv},
+                {"action": "cc", "cc": cc_num, "channel": ch, "invert": inv, "curve": curve},
             )
             return
         if aid == "pitch_bend":
@@ -777,6 +948,16 @@ class KeyRemapPanel:
         if aid == "chord_slide":
             self._controller.set_key_remap(
                 self._selected_vk, {"action": "chord_slide"}
+            )
+            return
+        if aid == "legato_glide":
+            self._controller.set_key_remap(
+                self._selected_vk, {"action": "legato_glide"}
+            )
+            return
+        if aid == "freeze_cc":
+            self._controller.set_key_remap(
+                self._selected_vk, {"action": "freeze_cc"}
             )
             return
         if aid == "velocity_set":
@@ -853,6 +1034,13 @@ class KeyRemapPanel:
             )
 
         # Update header & editor controls
+        self._last_remaps = remaps
+        focused = None
+        if self._parent is not None:
+            try:
+                focused = self._parent.focus_get()
+            except Exception:
+                focused = None
         cap = next((k.cap for k in KEYS if k.vk == self._selected_vk), f"0x{self._selected_vk:02X}")
         cur_label = labels.get(self._selected_vk, (cap, ""))[1] or "Unassigned"
         sel_remap = remaps.get(self._selected_vk)
@@ -890,14 +1078,20 @@ class KeyRemapPanel:
                         _SUS_MODE_LABEL_BY_ID.get(sel_remap.sustain_mode, "Binary (switch)")
                     )
                 elif sel_remap.action == "cc":
-                    self._cc_num_var.set(str(int(sel_remap.cc)))
+                    if focused is not self._cc_spin:
+                        self._cc_num_var.set(str(int(sel_remap.cc)))
                     self._cc_ch_var.set(
                         "Auto" if sel_remap.channel is None else str(int(sel_remap.channel) + 1)
                     )
                     self._cc_inv_var.set(1 if sel_remap.invert else 0)
+                    if self._cc_curve_var is not None:
+                        self._cc_curve_var.set(
+                            "Square (Whammy)" if sel_remap.curve == "square" else "Linear"
+                        )
                 elif sel_remap.action == "pitch_bend":
                     self._pb_dir_var.set("Down" if sel_remap.direction == "down" else "Up")
-                    self._pb_semi_var.set(f"{float(sel_remap.semitones_bend):.1f}")
+                    if focused is not self._pb_semi_spin:
+                        self._pb_semi_var.set(f"{float(sel_remap.semitones_bend):.1f}")
                     self._pb_ch_var.set(
                         "Auto" if sel_remap.channel is None else str(int(sel_remap.channel) + 1)
                     )

@@ -175,3 +175,79 @@ class MpeChordSlideSession:
     timed_duration_s: float = 0.3
     progress: float = 0.0
     last_he_poll_s: float = 0.0
+
+
+@dataclass
+class WaitingGlideVoice:
+    """An unpressed MPE voice held open while Legato Glide is active."""
+
+    alloc_key: tuple[int, int]
+    sounding_note: int
+    channel: int
+    bend_st: float = 0.0
+
+    @property
+    def effective_note(self) -> float:
+        return float(self.sounding_note) + float(self.bend_st)
+
+
+@dataclass
+class PendingGlideBranch:
+    """A new key press waiting through the legato overlap grace window before branching."""
+
+    key: tuple[int, int]
+    note: int
+    vel: int
+    deadline: float
+
+
+@dataclass
+class ActiveGlide:
+    """An in-flight timed MPE pitch-bend glide toward a target key."""
+
+    target_key: tuple[int, int]
+    alloc_key: tuple[int, int]
+    sounding_note: int
+    channel: int
+    start_bend_st: float
+    end_bend_st: float
+    t0: float
+    duration_s: float
+    last_pb: int = 8192
+    is_converged: bool = False
+
+    def bend_at(self, now: float) -> tuple[float, float]:
+        """Return (progress 0..1, bend_st) at timestamp `now`."""
+        if self.duration_s <= 0.0:
+            return 1.0, self.end_bend_st
+        t = (now - self.t0) / self.duration_s
+        if t <= 0.0:
+            return 0.0, self.start_bend_st
+        if t >= 1.0:
+            return 1.0, self.end_bend_st
+        return t, self.start_bend_st + t * (self.end_bend_st - self.start_bend_st)
+
+
+def pick_closest_waiting_voice(
+    waiting: list[WaitingGlideVoice], target_note: int
+) -> int | None:
+    """Return index of waiting voice closest in effective pitch to `target_note`."""
+    if not waiting:
+        return None
+    best_idx = 0
+    best_dist = abs(waiting[0].effective_note - target_note)
+    for i in range(1, len(waiting)):
+        d = abs(waiting[i].effective_note - target_note)
+        if d < best_dist:
+            best_dist = d
+            best_idx = i
+    return best_idx
+
+
+def highest_sounding_pitch(entries: list[float]) -> float | None:
+    """Return the highest effective pitch from `entries`, or None if empty."""
+    if not entries:
+        return None
+    return max(entries)
+
+    last_he_poll_s: float = 0.0

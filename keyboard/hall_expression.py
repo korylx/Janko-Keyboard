@@ -20,10 +20,14 @@ class _HallCcBinding:
     deadzone_raw: int = 0
     debug: bool = False
     invert: bool = False
+    is_remap_cc: bool = False
     down: bool = False
     stroke_peak: int = 0
     press_ceiling: int = 0
     last_value: int = -1
+    frozen_value: int | None = None
+    freeze_until: float = 0.0
+    freeze_armed_pickup: bool = False
 
 
 @dataclass

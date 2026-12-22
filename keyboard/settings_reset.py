@@ -13,7 +13,9 @@ SETTINGS_DEFAULTS: dict[str, dict[str, Any]] = {
     "Window": {"always_on_top": True, "start_armed": True, "sharps_as_flats": True},
     "Expression": {
         "aftertouch": True, "channel_at": False, "deadzone": 0.4, "at_start_pct": 0, "at_end_pct": 100,
-        "chord_slide_ms": 300, "chord_slide_smooth_ms": 20, "space_enabled": True, "space_invert": False,
+        "chord_slide_ms": 300, "chord_slide_smooth_ms": 20, "legato_glide_grace_ms": 100,
+        "freeze_cc_grace_ms": 30, "freeze_cc_pickup_tolerance": 5,
+        "space_enabled": True, "space_invert": False,
         "hall_enabled": True,
     },
     "Non-HE Velocity": {
@@ -63,6 +65,9 @@ def apply_settings_reset(controller: Any, panel: str | None = None) -> tuple[str
             controller.set_aftertouch_end_pct(d["at_end_pct"])
             controller.set_chord_slide_ms(d["chord_slide_ms"])
             controller.set_chord_slide_smooth_ms(d["chord_slide_smooth_ms"])
+            controller.set_legato_glide_grace_ms(d["legato_glide_grace_ms"])
+            controller.set_freeze_cc_grace_ms(d["freeze_cc_grace_ms"])
+            controller.set_freeze_cc_pickup_tolerance(d["freeze_cc_pickup_tolerance"])
             controller.set_space_pedal_enabled(d["space_enabled"])
             controller.set_space_pedal_invert(d["space_invert"])
             controller.set_hall_enabled(d["hall_enabled"])

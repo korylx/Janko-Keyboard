@@ -36,10 +36,16 @@ def builtin_presets() -> dict[str, dict[int, KeyRemap]]:
     return {
         BUILTIN_PRESET_DEFAULT: default_key_remaps(),
         BUILTIN_PRESET_HE: {
+            32: KeyRemap(action="sustain", target_rows="both", sustain_mode="analog"),
             VK_PRIOR: KeyRemap(action="pitch_bend", direction="up"),
             VK_NEXT: KeyRemap(action="pitch_bend", direction="down"),
-            VK_DELETE: KeyRemap(action="cc", cc=11),
-            VK_F11: KeyRemap(action="cc", cc=12),
+            37: KeyRemap(action="chord_slide"),
+            VK_DELETE: KeyRemap(action="freeze_cc"),
+            118: KeyRemap(action="cc", cc=13),
+            119: KeyRemap(action="cc", cc=14),
+            120: KeyRemap(action="cc", cc=16),
+            121: KeyRemap(action="cc", cc=17),
+            122: KeyRemap(action="cc", cc=12),
             VK_F12: KeyRemap(action="cc", cc=15),
         },
         BUILTIN_PRESET_CHORD_SLIDE: {
@@ -81,26 +87,25 @@ def list_remap_preset_names(presets_dir: Path | None = None) -> list[str]:
 
 
 def load_remap_preset(name: str, presets_dir: Path | None = None) -> dict[int, KeyRemap]:
-    """Load a built-in or saved preset by display name."""
+    """Load a saved or built-in preset by display name (saved overrides built-in)."""
+    root = _presets_root(presets_dir)
+    if root.is_dir():
+        for path in sorted(root.glob("*.json")):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if not isinstance(data, dict):
+                continue
+            stored_name = str(data.get("name") or path.stem).strip()
+            if stored_name == name or path.stem == name:
+                raw_map = data.get("key_remaps")
+                if isinstance(raw_map, dict):
+                    return parse_key_remaps_config(raw_map)
+                return parse_key_remaps_config(data)
     builtins = builtin_presets()
     if name in builtins:
         return dict(builtins[name])
-    root = _presets_root(presets_dir)
-    if not root.is_dir():
-        raise FileNotFoundError(f"Preset not found: {name!r}")
-    for path in sorted(root.glob("*.json")):
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except Exception:
-            continue
-        if not isinstance(data, dict):
-            continue
-        stored_name = str(data.get("name") or path.stem).strip()
-        if stored_name == name or path.stem == name:
-            raw_map = data.get("key_remaps")
-            if isinstance(raw_map, dict):
-                return parse_key_remaps_config(raw_map)
-            return parse_key_remaps_config(data)
     raise FileNotFoundError(f"Preset not found: {name!r}")
 
 
@@ -113,8 +118,6 @@ def save_remap_preset(
     clean = name.strip()
     if not clean:
         raise ValueError("Preset name cannot be empty")
-    if clean in BUILTIN_PRESET_NAMES:
-        raise ValueError(f"{clean!r} is a built-in preset name")
     root = _presets_root(presets_dir)
     root.mkdir(parents=True, exist_ok=True)
     path = root / f"{_safe_filename(clean)}.json"

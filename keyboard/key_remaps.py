@@ -45,6 +45,8 @@ REMAP_ACTIONS = frozenset(
         "cc",
         "pitch_bend",
         "chord_slide",
+        "legato_glide",
+        "freeze_cc",
         "velocity_set",
         "velocity_delta",
         "off",
@@ -82,6 +84,25 @@ class KeyRemap:
 def is_protected_vk(vk: int) -> bool:
     """Return True for keys that must never lose their system safety function."""
     return int(vk) in PROTECTED_VKS
+
+
+RESERVED_CCS: frozenset[int] = frozenset({1, 64, *range(120, 128)})
+
+
+def next_unused_cc(remaps: dict[int, KeyRemap], *, preferred_start: int = 11) -> int:
+    """Return the lowest unused CC number from ``preferred_start``, skipping reserved CCs."""
+    used = {
+        int(r.cc)
+        for r in remaps.values()
+        if r.action == "cc"
+    } | RESERVED_CCS
+    for cc in range(preferred_start, 120):
+        if cc not in used:
+            return cc
+    for cc in range(2, preferred_start):
+        if cc not in used:
+            return cc
+    return preferred_start
 
 
 def _parse_channel(raw: Any) -> int | None:
@@ -127,7 +148,10 @@ def parse_key_remap(raw: dict[str, Any] | None) -> KeyRemap | None:
             raise ValueError(f"CC number must be 0..127, got {cc}")
         ch = _parse_channel(raw.get("channel"))
         inv = bool(raw.get("invert", False))
-        return KeyRemap(action="cc", cc=cc, channel=ch, invert=inv)
+        curve = str(raw.get("curve", "linear")).strip().lower()
+        if curve not in PITCH_CURVES:
+            raise ValueError(f"CC curve must be linear/square, got {curve!r}")
+        return KeyRemap(action="cc", cc=cc, channel=ch, invert=inv, curve=curve)
 
     if action == "pitch_bend":
         direction = str(raw.get("direction", "up")).strip().lower()
@@ -152,6 +176,12 @@ def parse_key_remap(raw: dict[str, Any] | None) -> KeyRemap | None:
 
     if action == "chord_slide":
         return KeyRemap(action="chord_slide")
+
+    if action == "legato_glide":
+        return KeyRemap(action="legato_glide")
+
+    if action == "freeze_cc":
+        return KeyRemap(action="freeze_cc")
 
     if action == "velocity_set":
         vel = max(1, min(127, int(raw.get("velocity", 80))))
@@ -191,6 +221,7 @@ def key_remap_to_dict(remap: KeyRemap) -> dict[str, Any]:
             "cc": int(remap.cc),
             "channel": remap.channel,
             "invert": bool(remap.invert),
+            "curve": remap.curve,
         }
     if remap.action == "pitch_bend":
         return {
@@ -203,6 +234,10 @@ def key_remap_to_dict(remap: KeyRemap) -> dict[str, Any]:
         }
     if remap.action == "chord_slide":
         return {"action": "chord_slide"}
+    if remap.action == "legato_glide":
+        return {"action": "legato_glide"}
+    if remap.action == "freeze_cc":
+        return {"action": "freeze_cc"}
     if remap.action == "velocity_set":
         return {"action": "velocity_set", "velocity": int(remap.velocity)}
     if remap.action == "velocity_delta":
@@ -276,6 +311,10 @@ def remap_short_label(remap: KeyRemap) -> str:
         return "bend \u2193" if remap.direction == "down" else "bend \u2191"
     if remap.action == "chord_slide":
         return "Slide"
+    if remap.action == "legato_glide":
+        return "Glide"
+    if remap.action == "freeze_cc":
+        return "Freeze"
     if remap.action == "velocity_set":
         return f"V={int(remap.velocity)}"
     if remap.action == "velocity_delta":

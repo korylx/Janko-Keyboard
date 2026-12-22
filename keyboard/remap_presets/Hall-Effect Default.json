@@ -1,0 +1,69 @@
+{
+  "name": "Hall-Effect Default",
+  "key_remaps": {
+    "33": {
+      "action": "pitch_bend",
+      "direction": "up",
+      "semitones_bend": 2.0,
+      "channel": null,
+      "fixed_bend": false,
+      "curve": "linear"
+    },
+    "34": {
+      "action": "pitch_bend",
+      "direction": "down",
+      "semitones_bend": 2.0,
+      "channel": null,
+      "fixed_bend": false,
+      "curve": "linear"
+    },
+    "37": {
+      "action": "chord_slide"
+    },
+    "46": {
+      "action": "freeze_cc"
+    },
+    "118": {
+      "action": "cc",
+      "cc": 13,
+      "channel": null,
+      "invert": false,
+      "curve": "linear"
+    },
+    "119": {
+      "action": "cc",
+      "cc": 14,
+      "channel": null,
+      "invert": false,
+      "curve": "linear"
+    },
+    "120": {
+      "action": "cc",
+      "cc": 16,
+      "channel": null,
+      "invert": false,
+      "curve": "linear"
+    },
+    "121": {
+      "action": "cc",
+      "cc": 17,
+      "channel": null,
+      "invert": false,
+      "curve": "linear"
+    },
+    "122": {
+      "action": "cc",
+      "cc": 12,
+      "channel": null,
+      "invert": false,
+      "curve": "linear"
+    },
+    "123": {
+      "action": "cc",
+      "cc": 15,
+      "channel": null,
+      "invert": false,
+      "curve": "linear"
+    }
+  }
+}

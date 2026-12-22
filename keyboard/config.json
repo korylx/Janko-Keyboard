@@ -9,7 +9,7 @@
   "channel": 0,
   "dual_channel": true,
   "mpe": true,
-  "chord_slide_ms": 300,
+  "chord_slide_ms": 100,
   "chord_slide_smooth_ms": 30,
   "mpe_pb_range": 48,
   "channel_high_rows": 1,
@@ -166,26 +166,15 @@
     },
     "lock_tonic_position": true
   },
-  "debug": false,
+  "debug": true,
   "key_remaps": {
-    "13": {
-      "action": "pitch_bend",
-      "direction": "down",
-      "semitones_bend": 12.0,
-      "channel": null,
-      "fixed_bend": false,
-      "curve": "square"
-    },
-    "32": {
-      "action": "chord_slide"
-    },
     "33": {
       "action": "pitch_bend",
       "direction": "up",
       "semitones_bend": 2.0,
       "channel": null,
       "fixed_bend": false,
-      "curve": "square"
+      "curve": "linear"
     },
     "34": {
       "action": "pitch_bend",
@@ -193,57 +182,56 @@
       "semitones_bend": 2.0,
       "channel": null,
       "fixed_bend": false,
-      "curve": "square"
+      "curve": "linear"
+    },
+    "37": {
+      "action": "chord_slide"
     },
     "46": {
+      "action": "freeze_cc"
+    },
+    "118": {
       "action": "cc",
-      "cc": 11,
+      "cc": 13,
       "channel": null,
-      "invert": false
+      "invert": false,
+      "curve": "linear"
     },
     "119": {
-      "action": "velocity_set",
-      "velocity": 20
+      "action": "cc",
+      "cc": 14,
+      "channel": null,
+      "invert": false,
+      "curve": "linear"
     },
     "120": {
-      "action": "velocity_set",
-      "velocity": 45
+      "action": "cc",
+      "cc": 16,
+      "channel": null,
+      "invert": false,
+      "curve": "linear"
     },
     "121": {
-      "action": "velocity_set",
-      "velocity": 70
+      "action": "cc",
+      "cc": 17,
+      "channel": null,
+      "invert": false,
+      "curve": "linear"
     },
     "122": {
-      "action": "velocity_set",
-      "velocity": 95
+      "action": "cc",
+      "cc": 12,
+      "channel": null,
+      "invert": false,
+      "curve": "linear"
     },
     "123": {
-      "action": "velocity_set",
-      "velocity": 120
-    },
-    "161": {
-      "action": "chord_slide"
-    },
-    "162": {
-      "action": "octave_shift",
-      "semitones": -12,
-      "target_rows": "top"
-    },
-    "164": {
-      "action": "velocity_delta",
-      "velocity_delta": -24,
-      "target_rows": "both"
-    },
-    "165": {
-      "action": "chord_slide"
-    },
-    "220": {
-      "action": "pitch_bend",
-      "direction": "up",
-      "semitones_bend": 12.0,
+      "action": "cc",
+      "cc": 15,
       "channel": null,
-      "fixed_bend": false,
-      "curve": "square"
+      "invert": false,
+      "curve": "linear"
     }
-  }
+  },
+  "freeze_cc_grace_ms": 105
 }

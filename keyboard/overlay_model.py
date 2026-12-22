@@ -199,6 +199,9 @@ class OverlaySnapshot:
     settings_aftertouch_end_pct: int = 100
     settings_chord_slide_ms: int = 300
     settings_chord_slide_smooth_ms: int = 20
+    settings_legato_glide_grace_ms: int = 100
+    settings_freeze_cc_grace_ms: int = 30
+    settings_freeze_cc_pickup_tolerance: int = 5
     settings_space_pedal_enabled: bool = True
     settings_space_pedal_invert: bool = False
     settings_overlay_always_on_top: bool = False

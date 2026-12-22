@@ -78,12 +78,18 @@ class SettingsWindow:
         self._at_end_var: Any = None
         self._chord_slide_ms_var: Any = None
         self._chord_slide_smooth_ms_var: Any = None
+        self._legato_glide_grace_ms_var: Any = None
+        self._freeze_cc_grace_ms_var: Any = None
+        self._freeze_cc_pickup_tol_var: Any = None
         self._cont_dz_var: Any = None
         self._at_dz_spin: Any = None
         self._at_start_spin: Any = None
         self._at_end_spin: Any = None
         self._chord_slide_ms_spin: Any = None
         self._chord_slide_smooth_ms_spin: Any = None
+        self._legato_glide_grace_ms_spin: Any = None
+        self._freeze_cc_grace_ms_spin: Any = None
+        self._freeze_cc_pickup_tol_spin: Any = None
         self._cont_dz_spin: Any = None
         self._act_spin: Any = None
         self._stroke_spin: Any = None
@@ -129,11 +135,49 @@ class SettingsWindow:
         if not self.is_open():
             self._top = None
             return
+        self._commit_all_pending()
         try:
             self._top.destroy()
         except Exception:
             pass
         self._top = None
+
+    def _commit_all_pending(self) -> None:
+        try:
+            if self._top is not None:
+                focused = self._top.focus_get()
+                if focused is not None and focused.winfo_class() in ("Spinbox", "Entry", "TEntry", "TSpinbox"):
+                    focused.event_generate("<FocusOut>")
+        except Exception:
+            pass
+        try:
+            self._remap_panel.commit_pending()
+        except Exception:
+            pass
+
+    def _on_window_click(self, event: Any) -> None:
+        if self._top is None:
+            return
+        try:
+            focused = self._top.focus_get()
+        except Exception:
+            focused = None
+        if focused is not None and event.widget is not focused:
+            if focused.winfo_class() in ("Spinbox", "Entry", "TEntry", "TSpinbox"):
+                try:
+                    focused.event_generate("<FocusOut>")
+                except Exception:
+                    pass
+                if getattr(event.widget, "winfo_class", lambda: "")() not in (
+                    "Spinbox",
+                    "Entry",
+                    "TEntry",
+                    "TSpinbox",
+                ):
+                    try:
+                        self._top.focus_set()
+                    except Exception:
+                        pass
 
     def _build(self, parent: Any) -> None:
         import tkinter as tk
@@ -184,6 +228,8 @@ class SettingsWindow:
         notebook = ttk.Notebook(top, style="Overlay.TNotebook")
         notebook.pack(fill="both", expand=True, padx=4, pady=4)
         self._notebook = notebook
+        notebook.bind("<<NotebookTabChanged>>", lambda _e: self._commit_all_pending(), add="+")
+        top.bind("<Button-1>", self._on_window_click, add="+")
 
         settings_tab = tk.Frame(notebook, bg=_BG)
         remap_tab = tk.Frame(notebook, bg=_BG)
@@ -556,11 +602,160 @@ class SettingsWindow:
         chord_slide_ms_spin.bind(
             "<ButtonRelease-1>", lambda _e: top.after_idle(on_chord_slide_ms)
         )
+        chord_slide_ms_var.trace_add(
+            "write",
+            lambda *_a: self._autosave_int(chord_slide_ms_var, 50, 2000, on_chord_slide_ms),
+        )
+        grace_row = tk.Frame(expr_fr, bg=_BG)
+        grace_row.pack(fill="x", pady=(4, 0))
+        tk.Label(
+            grace_row,
+            text="Legato glide overlap grace (milliseconds)",
+            bg=_BG,
+            fg=_STATUS_FG,
+        ).pack(side="left", padx=(4, 4))
+        grace_ms_var = tk.StringVar(value="100")
+        self._legato_glide_grace_ms_var = grace_ms_var
+
+        def on_grace_ms(_event: object = None) -> None:
+            if self.syncing["v"]:
+                return
+            try:
+                self._controller.set_legato_glide_grace_ms(int(grace_ms_var.get()))
+            except ValueError:
+                pass
+
+        grace_ms_spin = tk.Spinbox(
+            grace_row,
+            from_=0,
+            to=500,
+            increment=10,
+            textvariable=grace_ms_var,
+            width=5,
+            justify="center",
+            bg=_KEY,
+            fg=_CAP,
+            buttonbackground=_KEY_EDGE,
+            insertbackground=_STATUS_FG,
+            highlightthickness=0,
+            bd=1,
+            relief="solid",
+            command=lambda: grace_ms_spin.after_idle(on_grace_ms),
+        )
+        grace_ms_spin.pack(side="left", padx=2)
+        self._legato_glide_grace_ms_spin = grace_ms_spin
+        _no_takefocus(grace_ms_spin)
+        grace_ms_spin.bind("<FocusOut>", on_grace_ms)
+        grace_ms_spin.bind("<Return>", on_grace_ms)
+        grace_ms_spin.bind(
+            "<ButtonRelease-1>", lambda _e: top.after_idle(on_grace_ms)
+        )
+        grace_ms_var.trace_add(
+            "write",
+            lambda *_a: self._autosave_int(grace_ms_var, 0, 500, on_grace_ms),
+        )
+        freeze_row = tk.Frame(expr_fr, bg=_BG)
+        freeze_row.pack(fill="x", pady=(4, 0))
+        tk.Label(
+            freeze_row,
+            text="Freeze CC grace (milliseconds)",
+            bg=_BG,
+            fg=_STATUS_FG,
+        ).pack(side="left", padx=(4, 4))
+        freeze_grace_var = tk.StringVar(value="30")
+        self._freeze_cc_grace_ms_var = freeze_grace_var
+
+        def on_freeze_grace(_event: object = None) -> None:
+            if self.syncing["v"]:
+                return
+            try:
+                self._controller.set_freeze_cc_grace_ms(int(freeze_grace_var.get()))
+            except ValueError:
+                pass
+
+        freeze_grace_spin = tk.Spinbox(
+            freeze_row,
+            from_=0,
+            to=500,
+            increment=5,
+            textvariable=freeze_grace_var,
+            width=5,
+            justify="center",
+            bg=_KEY,
+            fg=_CAP,
+            buttonbackground=_KEY_EDGE,
+            insertbackground=_STATUS_FG,
+            highlightthickness=0,
+            bd=1,
+            relief="solid",
+            command=lambda: freeze_grace_spin.after_idle(on_freeze_grace),
+        )
+        freeze_grace_spin.pack(side="left", padx=(2, 12))
+        self._freeze_cc_grace_ms_spin = freeze_grace_spin
+        _no_takefocus(freeze_grace_spin)
+        freeze_grace_spin.bind("<FocusOut>", on_freeze_grace)
+        freeze_grace_spin.bind("<Return>", on_freeze_grace)
+        freeze_grace_spin.bind(
+            "<ButtonRelease-1>", lambda _e: top.after_idle(on_freeze_grace)
+        )
+        freeze_grace_var.trace_add(
+            "write",
+            lambda *_a: self._autosave_int(freeze_grace_var, 0, 500, on_freeze_grace),
+        )
+
+        tk.Label(
+            freeze_row,
+            text="Freeze CC pickup tolerance (MIDI units)",
+            bg=_BG,
+            fg=_STATUS_FG,
+        ).pack(side="left", padx=(4, 4))
+        freeze_tol_var = tk.StringVar(value="5")
+        self._freeze_cc_pickup_tol_var = freeze_tol_var
+
+        def on_freeze_tol(_event: object = None) -> None:
+            if self.syncing["v"]:
+                return
+            try:
+                self._controller.set_freeze_cc_pickup_tolerance(int(freeze_tol_var.get()))
+            except ValueError:
+                pass
+
+        freeze_tol_spin = tk.Spinbox(
+            freeze_row,
+            from_=0,
+            to=30,
+            increment=1,
+            textvariable=freeze_tol_var,
+            width=4,
+            justify="center",
+            bg=_KEY,
+            fg=_CAP,
+            buttonbackground=_KEY_EDGE,
+            insertbackground=_STATUS_FG,
+            highlightthickness=0,
+            bd=1,
+            relief="solid",
+            command=lambda: freeze_tol_spin.after_idle(on_freeze_tol),
+        )
+        freeze_tol_spin.pack(side="left", padx=2)
+        self._freeze_cc_pickup_tol_spin = freeze_tol_spin
+        _no_takefocus(freeze_tol_spin)
+        freeze_tol_spin.bind("<FocusOut>", on_freeze_tol)
+        freeze_tol_spin.bind("<Return>", on_freeze_tol)
+        freeze_tol_spin.bind(
+            "<ButtonRelease-1>", lambda _e: top.after_idle(on_freeze_tol)
+        )
+        freeze_tol_var.trace_add(
+            "write",
+            lambda *_a: self._autosave_int(freeze_tol_var, 0, 30, on_freeze_tol),
+        )
         tk.Label(
             expr_fr,
             text=(
                 "An MPE chord slide smoothly pitch-bends every note of a sustained chord into a newly pressed chord "
-                "(legato transition). On a standard keyboard, the slide completes over this duration in milliseconds."
+                "(legato transition). On a standard keyboard, the slide completes over this duration in milliseconds. "
+                "Legato glide overlap grace waits this many milliseconds before spawning a second voice so brief key overlap glides instead. "
+                "Freeze CC locks active CC keys when pressed; after the grace period and releasing the key, press back within the pickup tolerance to resume."
             ),
             bg=_BG,
             fg="#8a96a3",
@@ -569,6 +764,19 @@ class SettingsWindow:
             justify="left",
             wraplength=820,
         ).pack(fill="x", padx=4, pady=(4, 0))
+
+    def _autosave_int(self, var: Any, lo: int, hi: int, cb: Any) -> None:
+        if self.syncing["v"]:
+            return
+        text = var.get().strip()
+        if not text:
+            return
+        try:
+            val = int(text)
+        except ValueError:
+            return
+        if lo <= val <= hi:
+            cb()
 
     def _build_he_keyboard_section(self, body: Any, top: Any, add_reset_button: Any) -> None:
         import tkinter as tk
@@ -1139,7 +1347,7 @@ class SettingsWindow:
         top_oct_box.bind("<<ComboboxSelected>>", on_top_oct)
         low_oct_box.bind("<<ComboboxSelected>>", on_low_oct)
         tk.Label(
-            lay_fr,
+            layout_fr,
             text=(
                 "Shifts the base pitch of the top two rows or bottom two rows independently "
                 "(12 semitones = 1 octave)."
@@ -1870,6 +2078,27 @@ class SettingsWindow:
                 want_sm = str(int(snap.settings_chord_slide_smooth_ms))
                 if self._chord_slide_smooth_ms_var.get() != want_sm:
                     self._chord_slide_smooth_ms_var.set(want_sm)
+            if (
+                self._legato_glide_grace_ms_var is not None
+                and focused is not self._legato_glide_grace_ms_spin
+            ):
+                want_gg = str(int(snap.settings_legato_glide_grace_ms))
+                if self._legato_glide_grace_ms_var.get() != want_gg:
+                    self._legato_glide_grace_ms_var.set(want_gg)
+            if (
+                self._freeze_cc_grace_ms_var is not None
+                and focused is not self._freeze_cc_grace_ms_spin
+            ):
+                want_fg = str(int(snap.settings_freeze_cc_grace_ms))
+                if self._freeze_cc_grace_ms_var.get() != want_fg:
+                    self._freeze_cc_grace_ms_var.set(want_fg)
+            if (
+                self._freeze_cc_pickup_tol_var is not None
+                and focused is not self._freeze_cc_pickup_tol_spin
+            ):
+                want_ft = str(int(snap.settings_freeze_cc_pickup_tolerance))
+                if self._freeze_cc_pickup_tol_var.get() != want_ft:
+                    self._freeze_cc_pickup_tol_var.set(want_ft)
             if self._cont_dz_var is not None and focused is not self._cont_dz_spin:
                 want_cdz = f"{snap.continuous_deadzone:.2f}"
                 if self._cont_dz_var.get() != want_cdz:
