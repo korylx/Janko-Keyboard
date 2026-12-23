@@ -20,6 +20,8 @@ from scale_rgb import (
     parse_rgb_triple,
     COLOR_IN,
     COLOR_OUT,
+    COLOR_REMAP_META,
+    COLOR_REMAP_MIDI,
     COLOR_TONIC,
 )
 
@@ -131,6 +133,7 @@ class ScaleLightWorker:
             params.get("bottom_rows_semitones"),
             params.get("scale_fun_keys"),
             params.get("true_janko"),
+            tuple(sorted((int(k), str(v)) for k, v in (params.get("key_remaps") or {}).items())),
         )
 
     def _do_upload(self) -> tuple[bool, bool]:
@@ -151,6 +154,8 @@ class ScaleLightWorker:
         color_in = parse_rgb_triple(colors_cfg.get("in"), COLOR_IN)
         color_out = parse_rgb_triple(colors_cfg.get("out"), COLOR_OUT)
         color_tonic = parse_rgb_triple(colors_cfg.get("tonic"), COLOR_TONIC)
+        color_remap_midi = parse_rgb_triple(colors_cfg.get("remap_midi"), COLOR_REMAP_MIDI)
+        color_remap_meta = parse_rgb_triple(colors_cfg.get("remap_meta"), COLOR_REMAP_META)
         blob = build_scale_rgb_blob(
             layout=str(params["layout"]),
             root_note=int(params["root_note"]),
@@ -161,8 +166,11 @@ class ScaleLightWorker:
             color_in=color_in,
             color_out=color_out,
             color_tonic=color_tonic,
+            color_remap_midi=color_remap_midi,
+            color_remap_meta=color_remap_meta,
             scale_fun_keys=bool(params.get("scale_fun_keys")),
             true_janko=bool(params.get("true_janko")),
+            key_remaps=params.get("key_remaps"),
         )
         blob_hash = hashlib.sha256(bytes(blob)).digest()
         fp_at_start = self._params_fingerprint(params)

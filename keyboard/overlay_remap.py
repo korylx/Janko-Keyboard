@@ -42,13 +42,7 @@ from overlay_ui import (
     _set_dark_title_bar,
 )
 
-_SEL_OUTLINE = "#ffd166"
-_REMAP_MIDI_FILL = "#1e3a5f"
-_REMAP_MIDI_EDGE = "#4ea8de"
-_REMAP_META_FILL = "#3b2654"
-_REMAP_META_EDGE = "#b388ff"
-_REMAP_OFF_FILL = "#242424"
-_REMAP_OFF_EDGE = "#555555"
+from scale_rgb import remap_led_and_overlay_colors
 
 _ACTION_CHOICES: tuple[tuple[str, str], ...] = (
     ("pitch", "Pitch (Default)"),
@@ -93,24 +87,14 @@ _SUS_MODE_LABEL_BY_ID = dict(_SUS_MODE_CHOICES)
 _SUS_MODE_ID_BY_LABEL = {label: mid for mid, label in _SUS_MODE_CHOICES}
 
 
+_SEL_OUTLINE = "#ffd166"
+
+
 def remap_fill_and_edge(remap: KeyRemap | None) -> tuple[str, str]:
     """Return distinct (fill, outline) colors for a remapped key."""
-    if remap is None:
-        return _KEY, _KEY_EDGE
-    if remap.action in ("cc", "pitch_bend"):
-        return _REMAP_MIDI_FILL, _REMAP_MIDI_EDGE
-    if remap.action in (
-        "octave_shift",
-        "sustain",
-        "chord_slide",
-        "legato_glide",
-        "freeze_cc",
-        "velocity_set",
-        "velocity_delta",
-    ):
-        return _REMAP_META_FILL, _REMAP_META_EDGE
-    if remap.action == "off":
-        return _REMAP_OFF_FILL, _REMAP_OFF_EDGE
+    resolved = remap_led_and_overlay_colors(remap)
+    if resolved is not None:
+        return resolved[1], resolved[2]
     return _KEY, _KEY_EDGE
 
 
@@ -192,9 +176,12 @@ class KeyRemapPanel:
         leg.pack(fill="x")
         for color, edge, text in (
             (_KEY, _SEL_OUTLINE, "Selected"),
-            (_REMAP_MIDI_FILL, _REMAP_MIDI_EDGE, "Continuous MIDI (CC / Bend)"),
-            (_REMAP_META_FILL, _REMAP_META_EDGE, "Meta (Octave / Sustain)"),
-            (_REMAP_OFF_FILL, _REMAP_OFF_EDGE, "Off"),
+            (*remap_fill_and_edge(KeyRemap(action="pitch_bend")), "Pitch Bend / CC"),
+            (*remap_fill_and_edge(KeyRemap(action="chord_slide")), "Slide"),
+            (*remap_fill_and_edge(KeyRemap(action="legato_glide")), "Glide"),
+            (*remap_fill_and_edge(KeyRemap(action="freeze_cc")), "Freeze CC"),
+            (*remap_fill_and_edge(KeyRemap(action="octave_shift")), "Meta (Octave / Sustain / Vel)"),
+            (*remap_fill_and_edge(KeyRemap(action="off")), "Off"),
         ):
             sw = tk.Canvas(leg, width=14, height=14, bg=_BG, highlightthickness=0)
             sw.create_rectangle(2, 2, 12, 12, fill=color, outline=edge, width=2)

@@ -9,8 +9,8 @@
   "channel": 0,
   "dual_channel": true,
   "mpe": true,
-  "chord_slide_ms": 100,
-  "chord_slide_smooth_ms": 30,
+  "chord_slide_ms": 400,
+  "chord_slide_smooth_ms": 10,
   "mpe_pb_range": 48,
   "channel_high_rows": 1,
   "space_sustain_both": true,
@@ -140,7 +140,7 @@
   },
   "scale_light": {
     "enabled": true,
-    "mode": "ionian",
+    "mode": "lydian",
     "tonic": "C",
     "debounce_ms": 400,
     "flash_cooldown_ms": 10000,
@@ -168,6 +168,14 @@
   },
   "debug": true,
   "key_remaps": {
+    "13": {
+      "action": "pitch_bend",
+      "direction": "down",
+      "semitones_bend": 12.0,
+      "channel": null,
+      "fixed_bend": false,
+      "curve": "linear"
+    },
     "33": {
       "action": "pitch_bend",
       "direction": "up",
@@ -231,7 +239,21 @@
       "channel": null,
       "invert": false,
       "curve": "linear"
+    },
+    "163": {
+      "action": "legato_glide"
+    },
+    "220": {
+      "action": "pitch_bend",
+      "direction": "up",
+      "semitones_bend": 12.0,
+      "channel": null,
+      "fixed_bend": false,
+      "curve": "square"
+    },
+    "1033": {
+      "action": "freeze_cc"
     }
   },
-  "freeze_cc_grace_ms": 105
+  "freeze_cc_grace_ms": 400
 }

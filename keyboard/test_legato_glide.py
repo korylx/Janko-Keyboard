@@ -249,6 +249,89 @@ class LegatoGlideControllerTests(unittest.TestCase):
         ctl._poll_legato_glide_he()
         self.assertFalse(ctl._legato_glide_down)
 
+    def test_retrigger_sustained_key_sends_note_off_and_note_on(self) -> None:
+        ctl, midi, _raw = _make_controller(hall_ready=False)
+        ctl._active = True
+        key = (0, 0x31)
+        ctl._emit_new_note_on(0x31, 0, 48, 70)
+        self.assertEqual(midi.note_on.call_count, 1)
+
+        # Simulate sustain holding note 48
+        ctl._held_notes.pop(key)
+        ctl._sustained[key] = 48
+
+        # Retriggering 0x31 while sustained must send note_off + new note_on
+        self.assertTrue(ctl._reattack_sustained(0x31, 0))
+        midi.note_off.assert_called_once_with(48, channel=1)
+        self.assertEqual(midi.note_on.call_count, 2)
+        self.assertEqual(ctl._held_notes[key], 48)
+        self.assertNotIn(key, ctl._sustained)
+
+    def test_glide_from_sustained_and_slide_captures_glide(self) -> None:
+        ctl, midi, _raw = _make_controller(hall_ready=False, chord_slide_ms=200)
+        ctl._active = True
+        with patch.object(ctl, "_ensure_glide_timer"):
+            # Note 48 sustained via Space
+            ctl._emit_new_note_on(0x31, 0, 48, 80)
+            ctl._held_notes.pop((0, 0x31))
+            ctl._sustained[(0, 0x31)] = 48
+
+            # Hold Legato Glide and press 0x33 (52) -> glides sustained 48 without new note_on
+            ctl._handle_legato_glide_binary(VK_RSHIFT, False)
+            ctl._emit_new_note_on(0x33, 0, 52, 80)
+            self.assertEqual(midi.note_on.call_count, 1)
+            self.assertEqual(len(ctl._sustained), 0)
+            self.assertEqual(len(ctl._active_glides), 1)
+
+            # Release 0x33 -> waiting; then hold Chord Slide -> captures waiting voice
+            ctl._release_note_key(0x33, 0)
+            self.assertEqual(len(ctl._glide_waiting), 1)
+            ctl._chord_slide_down = True
+            ctl._try_chord_slide_target_note_on(0x35, 0, 55, 80)
+            self.assertEqual(len(ctl._glide_waiting), 0)
+            self.assertIsNotNone(ctl._slide_session)
+            self.assertEqual(len(ctl._slide_session.origin), 1)
+
+    def test_he_glide_analog_smooth_back_and_bidirectional_pullback(self) -> None:
+        ctl, midi, raw_by_vk = _make_controller(hall_ready=True, chord_slide_ms=200)
+        ctl._active = True
+        with patch.object(ctl, "_ensure_glide_timer"):
+            ctl._emit_new_note_on(0x31, 0, 48, 80)
+            ctl._emit_new_note_on(0x33, 0, 52, 80)
+
+            # Press Glide all the way past bottom threshold (scale=800 -> bottom ~ 780)
+            raw_by_vk[VK_RSHIFT] = 790
+            ctl._poll_legato_glide_he()
+            self.assertTrue(ctl._legato_glide_down)
+            self.assertTrue(ctl._glide_he_reached_bottom)
+
+            # Release 0x31 into waiting, keep 0x33 held
+            ctl._release_note_key(0x31, 0)
+            self.assertEqual(len(ctl._glide_waiting), 1)
+
+            # Lift Glide halfway -> continuously converges waiting voice toward 52
+            raw_by_vk[VK_RSHIFT] = 400
+            ctl._poll_legato_glide_he()
+            self.assertEqual(len(ctl._glide_he_converge), 1)
+            self.assertEqual(len(ctl._glide_waiting), 0)
+            self.assertGreater(ctl._glide_he_progress, 0.0)
+            self.assertLess(ctl._glide_he_progress, 1.0)
+
+            # Press Glide back down past bottom -> pulls converging voice back into waiting
+            raw_by_vk[VK_RSHIFT] = 790
+            ctl._poll_legato_glide_he()
+            self.assertEqual(len(ctl._glide_he_converge), 0)
+            self.assertEqual(len(ctl._glide_waiting), 1)
+
+            # Lift all the way below release_raw -> finalizes into _converged_voices
+            raw_by_vk[VK_RSHIFT] = 400
+            ctl._poll_legato_glide_he()
+            raw_by_vk[VK_RSHIFT] = 10
+            ctl._poll_legato_glide_he()
+            self.assertFalse(ctl._legato_glide_down)
+            self.assertEqual(len(ctl._glide_he_converge), 0)
+            self.assertIn((0, 0x33), ctl._converged_voices)
+
 
 if __name__ == "__main__":
     unittest.main()

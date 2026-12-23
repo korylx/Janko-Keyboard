@@ -446,6 +446,19 @@ class SettingsWindow:
             justify="left",
             wraplength=820,
         ).pack(fill="x", padx=4, pady=(4, 0))
+        tk.Label(
+            midi_fr,
+            text=(
+                "Warning: In Ableton Live (and other DAWs), enable MPE on this MIDI input port in "
+                "Preferences -> Link, Tempo & MIDI and on your MPE-capable instrument/plugin for MPE, Chord Slide, and Legato Glide to work properly."
+            ),
+            bg=_BG,
+            fg="#ffd166",
+            font=("Segoe UI", 8, "bold"),
+            anchor="w",
+            justify="left",
+            wraplength=820,
+        ).pack(fill="x", padx=4, pady=(2, 0))
 
         def on_port(_event: object = None) -> None:
             if self.syncing["v"]:

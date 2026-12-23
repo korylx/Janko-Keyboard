@@ -358,6 +358,11 @@ class KeyboardController:
         self._chord_slide_he_latched_vk: int | None = None
         self._legato_glide_vks: set[int] = set()
         self._legato_glide_down = False
+        self._glide_he_latched_vk: int | None = None
+        self._glide_he_reached_bottom = False
+        self._glide_he_converge: list[ActiveGlide] = []
+        self._glide_he_progress = 0.0
+        self._glide_he_last_poll_s = 0.0
         self._glide_waiting: list[WaitingGlideVoice] = []
         self._active_glides: list[ActiveGlide] = []
         self._glide_pending: list[PendingGlideBranch] = []
@@ -973,6 +978,8 @@ class KeyboardController:
         self._chord_slide_he_latched_vk = None
         self._legato_glide_vks.clear()
         self._legato_glide_down = False
+        self._glide_he_latched_vk = None
+        self._glide_he_reached_bottom = False
         self._freeze_cc_vks.clear()
         self._freeze_cc_down = False
         vel_block = dict(self._hall_vel_block)
@@ -1106,17 +1113,7 @@ class KeyboardController:
         if remap.action == "pitch_bend":
             if self._hall_reader_ready() and vk in self._remap_pitch_by_vk:
                 return self._handle_hall_pitch(vk, is_up)
-            bp = self._remap_pitch_by_vk.get(vk)
-            if bp is not None:
-                ch = bp.channel if bp.channel is not None else self._lead_channel()
-                if is_up:
-                    self._send_hall_pitch_center(bp)
-                else:
-                    pitch = 0 if bp.direction < 0 else PITCH_MAX
-                    self._pitch = float(pitch)
-                    self.midi.pitch_bend(pitch, ch)
-                    self._last_pitch = pitch
-                    bp.last_pitch = pitch
+            self._handle_binary_pitch_bend(vk, is_up)
             return True
         return True
 
@@ -1142,6 +1139,10 @@ class KeyboardController:
 
     def _abort_legato_glide_silence(self) -> None:
         self._legato_glide_down = False
+        self._glide_he_latched_vk = None
+        self._glide_he_reached_bottom = False
+        self._glide_he_progress = 0.0
+        self._glide_he_last_poll_s = 0.0
         self._glide_pending.clear()
         for w in self._glide_waiting:
             self._note_off_key(w.alloc_key, w.sounding_note, ignore_runtime_error=True)
@@ -1149,6 +1150,9 @@ class KeyboardController:
         for g in self._active_glides:
             self._note_off_key(g.alloc_key, g.sounding_note, ignore_runtime_error=True)
         self._active_glides.clear()
+        for g in self._glide_he_converge:
+            self._note_off_key(g.alloc_key, g.sounding_note, ignore_runtime_error=True)
+        self._glide_he_converge.clear()
 
     def _ensure_glide_timer(self) -> None:
         if not self._glide_timer_running and (self._active_glides or self._glide_pending):
@@ -1211,38 +1215,183 @@ class KeyboardController:
                 self._aftertouch_register_note_on(g.target_key[1], g.target_key[0])
         return bool(self._active_glides or self._glide_pending)
 
+    def _binary_group_edge(
+        self, vks: set[int], currently_down: bool, is_up: bool
+    ) -> tuple[bool, bool, bool]:
+        """Return ``(new_down, just_pressed, just_released)`` for a binary remap key group."""
+        if not is_up:
+            return True, (not currently_down), False
+        if not (self._remapped_down_vks & vks):
+            return False, False, currently_down
+        return currently_down, False, False
+
+    def _he_switch_actuated_vk(self, vks: set[int], threshold_raw: int) -> int | None:
+        """Return the first VK in ``vks`` whose HE raw reading is >= ``threshold_raw``."""
+        assert self._hall_analog is not None
+        for vk in vks:
+            _t, raw, slot = self._hall_analog.read_travel_detail(vk)
+            if slot >= 0 and raw >= threshold_raw:
+                return vk
+        return None
+
     def _handle_legato_glide_binary(self, vk: int, is_up: bool) -> None:
         if not self.mpe:
             return
-        if not is_up:
-            self._legato_glide_down = True
-            return
-        if not (self._remapped_down_vks & self._legato_glide_vks):
-            if self._legato_glide_down:
-                self._legato_glide_down = False
-                self._on_legato_glide_released()
+        new_down, _pressed, released = self._binary_group_edge(
+            self._legato_glide_vks, self._legato_glide_down, is_up
+        )
+        self._legato_glide_down = new_down
+        if released:
+            self._on_legato_glide_released()
+
+    def _glide_held_targets(self) -> list[tuple[tuple[int, int], float]]:
+        held_targets: list[tuple[tuple[int, int], float]] = [
+            (k, float(n) + self._voice_bend_st.get(k, 0.0))
+            for k, n in self._held_notes.items()
+        ]
+        for g in self._active_glides:
+            if not g.is_converged:
+                held_targets.append((g.target_key, float(g.sounding_note) + g.end_bend_st))
+        return held_targets
+
+    def _build_glide_converge_voices(
+        self, held_targets: list[tuple[tuple[int, int], float]], now: float
+    ) -> list[ActiveGlide]:
+        dur = self._chord_slide_ms / 1000.0
+        out: list[ActiveGlide] = []
+        for w in self._glide_waiting:
+            best_key, best_eff = min(
+                held_targets,
+                key=lambda item: abs(w.effective_note - item[1]),
+            )
+            end_bend = float(best_eff) - float(w.sounding_note)
+            pb = semitones_to_pb(w.bend_st, self._mpe_pb_range)
+            out.append(
+                ActiveGlide(
+                    target_key=best_key,
+                    alloc_key=w.alloc_key,
+                    sounding_note=w.sounding_note,
+                    channel=w.channel,
+                    start_bend_st=w.bend_st,
+                    end_bend_st=end_bend,
+                    t0=now,
+                    duration_s=dur,
+                    last_pb=pb,
+                    is_converged=True,
+                )
+            )
+            self._voice_bend_st[w.alloc_key] = w.bend_st
+        self._glide_waiting.clear()
+        return out
+
+    def _apply_glide_he_converge_progress(self, t: float) -> None:
+        self._glide_he_progress = max(0.0, min(1.0, float(t)))
+        for g in self._glide_he_converge:
+            bend_st = g.start_bend_st + self._glide_he_progress * (
+                g.end_bend_st - g.start_bend_st
+            )
+            pb = semitones_to_pb(bend_st, self._mpe_pb_range)
+            if pb != g.last_pb:
+                self.midi.pitch_bend(pb, g.channel)
+                g.last_pb = pb
+            self._voice_bend_st[g.alloc_key] = bend_st
+
+    def _finish_glide_he_converge(self) -> None:
+        for g in self._glide_he_converge:
+            target_still_held = g.target_key in self._held_notes or any(
+                rem.target_key == g.target_key and not rem.is_converged
+                for rem in self._active_glides
+            )
+            if target_still_held:
+                self._converged_voices.setdefault(g.target_key, []).append(
+                    (g.sounding_note, g.channel, g.alloc_key)
+                )
+            else:
+                self._note_off_key(g.alloc_key, g.sounding_note, ignore_runtime_error=True)
+        self._glide_he_converge.clear()
+        self._glide_he_progress = 0.0
+        self._glide_he_last_poll_s = 0.0
+
+    def _pull_glide_he_converge_back_to_waiting(self) -> None:
+        self._apply_glide_he_converge_progress(0.0)
+        for g in self._glide_he_converge:
+            self._glide_waiting.append(
+                WaitingGlideVoice(
+                    alloc_key=g.alloc_key,
+                    sounding_note=g.sounding_note,
+                    channel=g.channel,
+                    bend_st=g.start_bend_st,
+                )
+            )
+        self._glide_he_converge.clear()
+        self._glide_he_progress = 0.0
+        self._glide_he_last_poll_s = 0.0
 
     def _poll_legato_glide_he(self) -> None:
         if not self.mpe or not self._legato_glide_vks or not self._hall_reader_ready():
             return
         assert self._hall_analog is not None
         rel = self._effective_release_raw()
-        any_down = False
-        all_released = True
-        for vk in self._legato_glide_vks:
-            _t, raw, slot = self._hall_analog.read_travel_detail(vk)
-            if slot < 0:
-                continue
-            if raw >= self._hall_actuation_raw:
-                any_down = True
-                all_released = False
-            elif raw > rel:
-                all_released = False
+        scale = self._hall_analog.travel_scale_max()
+        bottom = he_bottom_threshold(scale, rel)
         if not self._legato_glide_down:
-            if any_down:
+            vk = self._he_switch_actuated_vk(self._legato_glide_vks, self._hall_actuation_raw)
+            if vk is not None:
                 self._legato_glide_down = True
-        elif all_released:
+                self._glide_he_latched_vk = vk
+                _t, raw, _slot = self._hall_analog.read_travel_detail(vk)
+                self._glide_he_reached_bottom = raw >= bottom
+                self._glide_he_progress = 0.0
+                self._glide_he_last_poll_s = 0.0
+            return
+        vk = self._glide_he_latched_vk
+        if vk is None or vk not in self._legato_glide_vks:
             self._legato_glide_down = False
+            self._glide_he_latched_vk = None
+            self._glide_he_reached_bottom = False
+            self._finish_glide_he_converge()
+            self._on_legato_glide_released()
+            return
+        _t, raw, slot = self._hall_analog.read_travel_detail(vk)
+        if slot < 0:
+            self._legato_glide_down = False
+            self._glide_he_latched_vk = None
+            self._glide_he_reached_bottom = False
+            self._finish_glide_he_converge()
+            self._on_legato_glide_released()
+            return
+        now = time.monotonic()
+        if raw >= bottom:
+            self._glide_he_reached_bottom = True
+            if self._glide_he_converge:
+                self._pull_glide_he_converge_back_to_waiting()
+            return
+        if self._glide_he_reached_bottom:
+            if not self._glide_he_converge and self._glide_waiting:
+                held_targets = self._glide_held_targets()
+                if held_targets:
+                    self._glide_he_converge = self._build_glide_converge_voices(held_targets, now)
+                    self._glide_he_progress = 0.0
+                    self._glide_he_last_poll_s = now
+            if self._glide_he_converge:
+                raw_t = he_slide_progress(raw, bottom, rel)
+                dt_s = 0.0 if self._glide_he_last_poll_s <= 0.0 else max(0.0, now - self._glide_he_last_poll_s)
+                self._glide_he_last_poll_s = now
+                t = smooth_slide_progress(
+                    self._glide_he_progress, raw_t, dt_s, self._chord_slide_smooth_ms
+                )
+                self._apply_glide_he_converge_progress(t)
+                if raw <= rel and t >= 0.999:
+                    self._legato_glide_down = False
+                    self._glide_he_latched_vk = None
+                    self._glide_he_reached_bottom = False
+                    self._finish_glide_he_converge()
+                    self._on_legato_glide_released()
+                return
+        if raw <= rel:
+            self._legato_glide_down = False
+            self._glide_he_latched_vk = None
+            self._glide_he_reached_bottom = False
             self._on_legato_glide_released()
 
     def _on_legato_glide_released(self) -> None:
@@ -1254,42 +1403,13 @@ class KeyboardController:
         if not self._glide_waiting:
             return
         now = time.monotonic()
-        held_targets: list[tuple[tuple[int, int], float]] = [
-            (k, float(n) + self._voice_bend_st.get(k, 0.0))
-            for k, n in self._held_notes.items()
-        ]
-        for g in self._active_glides:
-            if not g.is_converged:
-                held_targets.append((g.target_key, float(g.sounding_note) + g.end_bend_st))
+        held_targets = self._glide_held_targets()
         if held_targets:
-            dur = self._chord_slide_ms / 1000.0
-            for w in self._glide_waiting:
-                best_key, best_eff = min(
-                    held_targets,
-                    key=lambda item: abs(w.effective_note - item[1]),
-                )
-                end_bend = float(best_eff) - float(w.sounding_note)
-                pb = semitones_to_pb(w.bend_st, self._mpe_pb_range)
-                self._active_glides.append(
-                    ActiveGlide(
-                        target_key=best_key,
-                        alloc_key=w.alloc_key,
-                        sounding_note=w.sounding_note,
-                        channel=w.channel,
-                        start_bend_st=w.bend_st,
-                        end_bend_st=end_bend,
-                        t0=now,
-                        duration_s=dur,
-                        last_pb=pb,
-                        is_converged=True,
-                    )
-                )
-                self._voice_bend_st[w.alloc_key] = w.bend_st
-            self._glide_waiting.clear()
+            self._active_glides.extend(self._build_glide_converge_voices(held_targets, now))
             self._ensure_glide_timer()
             if self.debug:
                 self.on_status(f"  glide-release converge count={len(held_targets)}")
-        elif self._space_midi_sustain_active():
+        elif self._space_midi_sustain_active() or self._chord_slide_down:
             for w in self._glide_waiting:
                 self._sustained[w.alloc_key] = w.sounding_note
                 self._voice_bend_st[w.alloc_key] = w.bend_st
@@ -1308,6 +1428,27 @@ class KeyboardController:
         if now is None:
             now = time.monotonic()
         dur = self._chord_slide_ms / 1000.0
+        if not self._glide_waiting and self._sustained:
+            best_skey = min(
+                self._sustained,
+                key=lambda sk: abs(
+                    (float(self._sustained[sk]) + self._voice_bend_st.get(sk, 0.0))
+                    - float(note)
+                ),
+            )
+            snote = self._sustained.pop(best_skey)
+            sch = self._channel_for_key(best_skey)
+            sbend = self._voice_bend_st.pop(best_skey, 0.0)
+            s_alloc = self._next_slide_alloc_key(best_skey[1])
+            self._mpe.reassign(best_skey, s_alloc)
+            self._glide_waiting.append(
+                WaitingGlideVoice(
+                    alloc_key=s_alloc,
+                    sounding_note=snote,
+                    channel=sch,
+                    bend_st=sbend,
+                )
+            )
         idx = pick_closest_waiting_voice(self._glide_waiting, note)
         if idx is not None:
             w = self._glide_waiting.pop(idx)
@@ -1396,7 +1537,7 @@ class KeyboardController:
         if key in self._sustained:
             self._note_off_key(key, self._sustained.pop(key), ignore_runtime_error=True)
         now = time.monotonic()
-        if self._glide_waiting:
+        if self._glide_waiting or self._sustained:
             return self._start_legato_glide_for_key(vk, device, note, vel, now=now)
         has_sounding = bool(self._held_notes) or any(
             not g.is_converged for g in self._active_glides
@@ -1675,12 +1816,10 @@ class KeyboardController:
         if not self._chord_slide_down and (
             self._slide_session is None or not self._slide_session.started
         ):
-            for vk in self._chord_slide_vks:
-                _t, raw, slot = self._hall_analog.read_travel_detail(vk)
-                if slot >= 0 and raw >= bot:
-                    self._chord_slide_down = True
-                    self._chord_slide_he_latched_vk = vk
-                    break
+            vk = self._he_switch_actuated_vk(self._chord_slide_vks, bot)
+            if vk is not None:
+                self._chord_slide_down = True
+                self._chord_slide_he_latched_vk = vk
             return
         vk = self._chord_slide_he_latched_vk
         if vk is None or vk not in self._chord_slide_vks:
@@ -1727,7 +1866,13 @@ class KeyboardController:
         if not self.mpe or not self._chord_slide_down:
             return False
         if self._slide_session is None:
-            if not self._held_notes and not self._sustained:
+            if (
+                not self._held_notes
+                and not self._sustained
+                and not self._glide_waiting
+                and not self._active_glides
+                and not self._glide_he_converge
+            ):
                 return False
             origin: list[OriginVoice] = []
             seeded_targets: dict[tuple[int, int], TargetKey] = {}
@@ -1771,6 +1916,45 @@ class KeyboardController:
 
             _capture_source(self._sustained, seed_target=False)
             _capture_source(self._held_notes, seed_target=True)
+            now_slide = time.monotonic()
+            for w in self._glide_waiting:
+                slide_key = self._next_slide_alloc_key(w.alloc_key[1])
+                self._mpe.reassign(w.alloc_key, slide_key)
+                self._voice_bend_st.pop(w.alloc_key, None)
+                origin.append(
+                    OriginVoice(
+                        key=slide_key,
+                        note=w.sounding_note,
+                        channel=w.channel,
+                        current_bend_st=w.bend_st,
+                    )
+                )
+            self._glide_waiting.clear()
+            for g in list(self._active_glides) + list(self._glide_he_converge):
+                _, gb = g.bend_at(now_slide)
+                if g in self._glide_he_converge:
+                    gb = g.start_bend_st + self._glide_he_progress * (
+                        g.end_bend_st - g.start_bend_st
+                    )
+                slide_key = self._next_slide_alloc_key(g.alloc_key[1])
+                self._mpe.reassign(g.alloc_key, slide_key)
+                self._voice_bend_st.pop(g.alloc_key, None)
+                origin.append(
+                    OriginVoice(
+                        key=slide_key,
+                        note=g.sounding_note,
+                        channel=g.channel,
+                        current_bend_st=gb,
+                    )
+                )
+                if not g.is_converged:
+                    eff_note = max(0, min(127, int(round(g.sounding_note + gb))))
+                    seeded_targets[g.target_key] = TargetKey(
+                        key=g.target_key, note=eff_note, velocity=80, held=True
+                    )
+            self._active_glides.clear()
+            self._glide_he_converge.clear()
+            self._glide_he_progress = 0.0
             self._slide_session = MpeChordSlideSession(
                 origin=origin,
                 targets=seeded_targets,
@@ -2049,6 +2233,25 @@ class KeyboardController:
         noise_floor = max(self._hall_release_raw, self._hall_rest_raw + 8)
         return min(max(1, act - 12), max(noise_floor, 28))
 
+    def _is_note_key_active(self, key: tuple[int, int]) -> bool:
+        """True if ``key`` is currently sounding or pending via held, slide, or glide."""
+        if key in self._held_notes:
+            return True
+        if self._slide_session is not None and key in self._slide_session.targets and self._slide_session.targets[key].held:
+            return True
+        if any(g.target_key == key and not g.is_converged for g in self._active_glides):
+            return True
+        return any(p.key == key for p in self._glide_pending)
+
+    def _active_he_watchdog_keys(self) -> list[tuple[int, int]]:
+        """All note keys whose analog release must be watched."""
+        keys = list(self._held_notes.keys())
+        if self._slide_session is not None:
+            keys.extend(k for k, t in self._slide_session.targets.items() if t.held)
+        keys.extend(g.target_key for g in self._active_glides if not g.is_converged)
+        keys.extend(p.key for p in self._glide_pending)
+        return keys
+
     def _poll_hall_note_watchdog(self, device: int = 0) -> None:
         """Turn off sounding notes when analog has been at or below release long enough."""
         if not self._hall_analog:
@@ -2056,16 +2259,7 @@ class KeyboardController:
         now = time.monotonic()
         confirm = self._hall_release_confirm_s
         rel = self._effective_release_raw()
-        for key in (
-            list(self._held_notes.keys())
-            + (
-                [k for k, t in self._slide_session.targets.items() if t.held]
-                if self._slide_session is not None
-                else []
-            )
-            + [g.target_key for g in self._active_glides if not g.is_converged]
-            + [p.key for p in self._glide_pending]
-        ):
+        for key in self._active_he_watchdog_keys():
             dev, vk = key
             _travel, raw, slot = self._hall_analog.read_travel_detail(vk)
             if slot < 0:
@@ -2086,16 +2280,19 @@ class KeyboardController:
         key = (device, vk)
         if key not in self._sustained:
             return False
-        if self._try_chord_slide_target_note_on(vk, device, self._sustained[key], 80):
-            return True
-        if self._try_legato_glide_note_on(vk, device, self._sustained[key], 80):
-            return True
-        self._held_notes[key] = self._sustained.pop(key)
-        if self._hall_analog is not None and self._hall_enabled:
+        if self._hall_enabled and self._hall_reader_ready() and self._hall_analog is not None:
+            features = self._hall_analog.strike_features_for_vk(vk, self._strike_curve)
+            vel = self._strike_midi_velocity(features)
             self._hall_analog.set_key_pressed(vk, True)
-        self._arm_aftertouch_stroke(vk, key)
-        self._aftertouch_register_note_on(vk, device)
-        self._hall_rearmed.discard(key)
+        else:
+            vel = self._velocity_model.sample(hold_delta=self._sample_hold_delta_for_vk(vk))
+        if self._try_chord_slide_target_note_on(vk, device, self._sustained[key], vel):
+            return True
+        if self._try_legato_glide_note_on(vk, device, self._sustained[key], vel):
+            return True
+        note = self._sustained.pop(key)
+        self._note_off_key(key, note)
+        self._emit_new_note_on(vk, device, note, vel, discard_rearm=True)
         return True
 
     def _channel_for_key(self, key: tuple[int, int]) -> int:
@@ -2180,11 +2377,7 @@ class KeyboardController:
             self._hall_rearmed.add(key)
         if key in self._held_notes:
             return True
-        if self._slide_session is not None and key in self._slide_session.targets and self._slide_session.targets[key].held:
-            return
-        if any(g.target_key == key and not g.is_converged for g in self._active_glides):
-            return
-        if any(p.key == key for p in self._glide_pending):
+        if self._is_note_key_active(key):
             return
         if key not in self._hall_rearmed:
             return
@@ -2988,10 +3181,7 @@ class KeyboardController:
         if self._hall_analog is not None:
             self._hall_analog.set_key_pressed(vk, False)
         key = (device, vk)
-        in_slide = self._slide_session is not None and key in self._slide_session.targets
-        in_glide = any(g.target_key == key and not g.is_converged for g in self._active_glides)
-        in_pending = any(p.key == key for p in self._glide_pending)
-        if key not in self._held_notes and not in_slide and not in_glide and not in_pending:
+        if not self._is_note_key_active(key):
             return
         raw = 0
         slot = -1
@@ -3126,6 +3316,7 @@ class KeyboardController:
                 "bottom_rows_semitones": self.bottom_rows_semitones,
                 "scale_fun_keys": bool(self._scale_fun_keys),
                 "true_janko": bool(self.true_janko),
+                "key_remaps": dict(self._key_remaps),
             }
 
     def _vk_physical_down(self, vk: int) -> bool:
@@ -3674,34 +3865,24 @@ class KeyboardController:
                         self.on_status(f"  cc{b.cc_num} unfrozen->0")
 
     def _handle_freeze_cc_binary(self, is_up: bool) -> None:
-        if not is_up:
-            if not self._freeze_cc_down:
-                self._freeze_cc_down = True
-                self._trigger_freeze_cc()
-        elif not (self._remapped_down_vks & self._freeze_cc_vks):
-            self._freeze_cc_down = False
+        new_down, pressed, _released = self._binary_group_edge(
+            self._freeze_cc_vks, self._freeze_cc_down, is_up
+        )
+        self._freeze_cc_down = new_down
+        if pressed:
+            self._trigger_freeze_cc()
 
     def _poll_freeze_cc_he(self) -> None:
         if not self._freeze_cc_vks or not self._hall_reader_ready():
             return
         assert self._hall_analog is not None
         rel = self._effective_release_raw()
-        any_down = False
-        all_released = True
-        for vk in self._freeze_cc_vks:
-            _t, raw, slot = self._hall_analog.read_travel_detail(vk)
-            if slot < 0:
-                continue
-            if raw >= self._hall_actuation_raw:
-                any_down = True
-                all_released = False
-            elif raw > rel:
-                all_released = False
         if not self._freeze_cc_down:
-            if any_down:
+            if self._he_switch_actuated_vk(self._freeze_cc_vks, self._hall_actuation_raw) is not None:
                 self._freeze_cc_down = True
                 self._trigger_freeze_cc()
-        elif all_released:
+            return
+        if self._he_switch_actuated_vk(self._freeze_cc_vks, rel + 1) is None:
             self._freeze_cc_down = False
 
     def _poll_hall_cc(self) -> None:
@@ -3800,6 +3981,56 @@ class KeyboardController:
                 pb = semitones_to_pb(base_st + signed_st, self._mpe_pb_range)
                 self.midi.pitch_bend(pb, ch)
 
+    def _emit_pitch_bend_targets(
+        self,
+        mpe_total_st: float,
+        any_mpe_pb: bool,
+        ch_totals: dict[int | None, tuple[float, float]],
+    ) -> None:
+        """Unified pitch-bend output for both HE and non-HE (MPE, dual-channel, or single-channel)."""
+        if any_mpe_pb or abs(self._whammy_bend_st) > 1e-6:
+            pitch = semitones_to_pb(mpe_total_st, self._mpe_pb_range)
+            if abs(mpe_total_st - self._whammy_bend_st) > 1e-4 or pitch != self._last_pitch:
+                self._pitch = float(pitch)
+                self._apply_whammy_mpe_bend(mpe_total_st)
+                self._last_pitch = pitch
+        for target_ch, (total_st, pb_rng) in ch_totals.items():
+            pitch = PITCH_CENTER if abs(total_st) < 1e-6 else semitones_to_pb(total_st, pb_rng)
+            if pitch != self._last_pitch:
+                self._pitch = float(pitch)
+                channels = (
+                    [target_ch]
+                    if target_ch is not None
+                    else (list(self.midi.channels) if self.dual_channel else [self._lead_channel()])
+                )
+                for ch in channels:
+                    self.midi.pitch_bend(pitch, ch)
+                self._last_pitch = pitch
+
+    def _handle_binary_pitch_bend(self, vk: int, is_up: bool) -> None:
+        bp = self._remap_pitch_by_vk.get(vk)
+        if bp is None:
+            return
+        bp.down = not is_up
+        mpe_total_st = 0.0
+        any_mpe_pb = False
+        ch_totals: dict[int | None, tuple[float, float]] = {}
+        for b in self._hall_pitch_poll_order:
+            if not b.down:
+                continue
+            signed_st = float(b.direction) * float(b.semitones)
+            if self.mpe and b.channel is None:
+                mpe_total_st += signed_st
+                any_mpe_pb = True
+            else:
+                prev_st, prev_rng = ch_totals.get(b.channel, (0.0, 2.0))
+                ch_totals[b.channel] = (prev_st + signed_st, max(prev_rng, float(b.semitones)))
+        if bp.channel is not None or not (self.mpe and bp.channel is None):
+            if bp.channel not in ch_totals and not (self.mpe and bp.channel is None):
+                ch_totals[bp.channel] = (0.0, float(bp.semitones))
+        self._emit_pitch_bend_targets(mpe_total_st, any_mpe_pb, ch_totals)
+        bp.last_pitch = PITCH_CENTER if is_up else self._last_pitch
+
     def _poll_hall_pitch(self) -> None:
         if not self._hall_pitch_poll_order:
             return
@@ -3814,7 +4045,7 @@ class KeyboardController:
 
         mpe_total_st = 0.0
         any_mpe_pb = False
-        ch_totals: dict[int, tuple[float, float]] = {}  # ch -> (sum_st, max_range)
+        ch_totals: dict[int | None, tuple[float, float]] = {}
         for binding in self._hall_pitch_poll_order:
             if not binding.down:
                 continue
@@ -3845,19 +4076,7 @@ class KeyboardController:
                     max(prev_rng, float(binding.semitones)),
                 )
 
-        if any_mpe_pb or abs(self._whammy_bend_st) > 1e-6:
-            pitch = semitones_to_pb(mpe_total_st, self._mpe_pb_range)
-            if abs(mpe_total_st - self._whammy_bend_st) > 1e-4 or pitch != self._last_pitch:
-                self._pitch = float(pitch)
-                self._apply_whammy_mpe_bend(mpe_total_st)
-                self._last_pitch = pitch
-
-        for ch, (total_st, pb_rng) in ch_totals.items():
-            pitch = semitones_to_pb(total_st, pb_rng)
-            if pitch != self._last_pitch:
-                self._pitch = float(pitch)
-                self.midi.pitch_bend(pitch, ch)
-                self._last_pitch = pitch
+        self._emit_pitch_bend_targets(mpe_total_st, any_mpe_pb, ch_totals)
 
     def _send_hall_cc_value(self, binding: _HallCcBinding, value: int) -> None:
         mapped = self._hall_cc_value(binding, value)

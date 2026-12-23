@@ -264,6 +264,117 @@ class CcCurveAndFreezeTests(unittest.TestCase):
             sw.open_or_raise(MagicMock(), tab="remap")
             ttk.Notebook.return_value.select.assert_called_once_with(sw._remap_tab)
 
+    def test_scale_rgb_colors_remapped_cc_freeze_and_slide_keys(self) -> None:
+        from attackshark_analog import FACTORY_3123
+        from hid_usage_vk import hid_usage_to_vk
+        from overlay_remap import remap_fill_and_edge
+        from scale_rgb import (
+            CC_COLOR_PALETTE,
+            COLOR_OFF,
+            COLOR_REMAP_FREEZE,
+            COLOR_REMAP_GLIDE,
+            COLOR_REMAP_META,
+            COLOR_REMAP_MIDI,
+            COLOR_REMAP_SLIDE,
+            SLOT_COUNT,
+            build_scale_rgb_blob,
+        )
+
+        # Pick VKs that exist in FACTORY_3123: F7..F12, RShift, Del, PgUp, LCtrl
+        remaps = {
+            0x76: KeyRemap(action="cc", cc=11),
+            0x77: KeyRemap(action="cc", cc=12),
+            0x78: KeyRemap(action="cc", cc=13),
+            0x7A: KeyRemap(action="pitch_bend", direction="up"),
+            0x7B: KeyRemap(action="freeze_cc"),
+            0xA1: KeyRemap(action="chord_slide"),
+            0xA2: KeyRemap(action="legato_glide"),
+            0xA4: KeyRemap(action="octave_shift", semitones=-12),
+            0x2E: KeyRemap(action="off"),
+        }
+        blob = build_scale_rgb_blob(
+            layout="extended_janko",
+            root_note=48,
+            tonic_pc=0,
+            key_remaps=remaps,
+        )
+        slot_by_vk = {}
+        for s in range(SLOT_COUNT):
+            u = FACTORY_3123[s]
+            if u:
+                vk = hid_usage_to_vk(u)
+                if vk is not None and vk not in slot_by_vk:
+                    slot_by_vk[vk] = s
+
+        def rgb_at(vk: int) -> tuple[int, int, int]:
+            base = slot_by_vk[vk] * 3
+            return (blob[base], blob[base + 1], blob[base + 2])
+
+        # CCs are distinct from each other (mod 8) and match overlay
+        self.assertEqual(rgb_at(0x76), CC_COLOR_PALETTE[11 % 8][0])
+        self.assertEqual(rgb_at(0x77), CC_COLOR_PALETTE[12 % 8][0])
+        self.assertEqual(rgb_at(0x78), CC_COLOR_PALETTE[13 % 8][0])
+        self.assertNotEqual(rgb_at(0x76), rgb_at(0x77))
+        self.assertEqual(remap_fill_and_edge(remaps[0x76]), CC_COLOR_PALETTE[11 % 8][1:])
+
+        # Freeze, Slide, Glide, Pitch Bend, and Meta are all distinct
+        self.assertEqual(rgb_at(0x7A), COLOR_REMAP_MIDI)
+        self.assertEqual(rgb_at(0x7B), COLOR_REMAP_FREEZE)
+        self.assertEqual(rgb_at(0xA1), COLOR_REMAP_SLIDE)
+        self.assertEqual(rgb_at(0xA2), COLOR_REMAP_GLIDE)
+        self.assertEqual(rgb_at(0xA4), COLOR_REMAP_META)
+        self.assertEqual(rgb_at(0x2E), COLOR_OFF)
+        self.assertEqual(
+            len({COLOR_REMAP_MIDI, COLOR_REMAP_FREEZE, COLOR_REMAP_SLIDE, COLOR_REMAP_GLIDE, COLOR_REMAP_META}),
+            5,
+        )
+
+    def test_non_he_binary_pitch_bend_mpe_and_regular(self) -> None:
+        from mouse_cc import PITCH_CENTER, PITCH_MAX
+        from mpe_chord_slide import semitones_to_pb
+
+        proc = MagicMock()
+        with (
+            patch("hook.user32", MagicMock()),
+            patch("hook.LowLevelKeyboardProc", proc),
+            patch("hook.LowLevelMouseProc", proc),
+        ):
+            from hook import KeyboardController
+
+            midi = MagicMock()
+            midi.channel = 0
+            midi.channels = [0, 1]
+            ctl = KeyboardController(
+                midi,
+                root_note=48,
+                velocities={"default": 80},
+                layout="extended_janko",
+                dual_channel=True,
+                mpe=False,
+                hall_analog=None,
+                hall_effect={"enabled": False},
+                aftertouch={"enabled": False},
+                key_remaps={"33": {"action": "pitch_bend", "direction": "up", "semitones_bend": 2.0}},
+            )
+            # Non-MPE regular bend sends PITCH_MAX to both dual-channel outputs
+            ctl._handle_binary_pitch_bend(33, False)
+            midi.pitch_bend.assert_any_call(PITCH_MAX, 0)
+            midi.pitch_bend.assert_any_call(PITCH_MAX, 1)
+            midi.pitch_bend.reset_mock()
+            ctl._handle_binary_pitch_bend(33, True)
+            midi.pitch_bend.assert_any_call(PITCH_CENTER, 0)
+            midi.pitch_bend.assert_any_call(PITCH_CENTER, 1)
+
+            # With MPE on, bends active MPE channels using semitones_to_pb(2.0, 48.0)
+            ctl.set_mpe_enabled(True)
+            ctl._emit_new_note_on(0x31, 0, 48, 80)
+            midi.pitch_bend.reset_mock()
+            ctl._handle_binary_pitch_bend(33, False)
+            midi.pitch_bend.assert_called_with(semitones_to_pb(2.0, 48.0), 1)
+            midi.pitch_bend.reset_mock()
+            ctl._handle_binary_pitch_bend(33, True)
+            midi.pitch_bend.assert_called_with(PITCH_CENTER, 1)
+
 
 if __name__ == "__main__":
     unittest.main()
