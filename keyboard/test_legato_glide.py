@@ -283,8 +283,10 @@ class LegatoGlideControllerTests(unittest.TestCase):
             self.assertEqual(len(ctl._sustained), 0)
             self.assertEqual(len(ctl._active_glides), 1)
 
-            # Release 0x33 -> waiting; then hold Chord Slide -> captures waiting voice
+            # Release 0x33 -> finishes glide into waiting; then hold Chord Slide -> captures waiting voice
+            t_done = ctl._active_glides[0].t0 + 0.3
             ctl._release_note_key(0x33, 0)
+            ctl._step_active_glides(t_done)
             self.assertEqual(len(ctl._glide_waiting), 1)
             ctl._chord_slide_down = True
             ctl._try_chord_slide_target_note_on(0x35, 0, 55, 80)
@@ -331,6 +333,50 @@ class LegatoGlideControllerTests(unittest.TestCase):
             self.assertFalse(ctl._legato_glide_down)
             self.assertEqual(len(ctl._glide_he_converge), 0)
             self.assertIn((0, 0x33), ctl._converged_voices)
+
+    def test_finish_on_early_release_default_and_toggle(self) -> None:
+        ctl, midi, _ = _make_controller(chord_slide_ms=200)
+        ctl._active = True
+        self.assertTrue(ctl.overlay_snapshot().settings_legato_glide_finish_on_release)
+        with patch.object(ctl, "_ensure_glide_timer"):
+            ctl._emit_new_note_on(0x31, 0, 48, 80)
+            ctl._handle_legato_glide_binary(VK_RSHIFT, False)
+            ctl._release_note_key(0x31, 0)
+            ctl._emit_new_note_on(0x33, 0, 52, 80)
+            self.assertEqual(len(ctl._active_glides), 1)
+            t0 = ctl._active_glides[0].t0
+
+            # Release 0x33 early at 50ms -> marks released_early, does NOT abort glide
+            ctl._release_note_key(0x33, 0)
+            self.assertEqual(len(ctl._active_glides), 1)
+            self.assertTrue(ctl._active_glides[0].released_early)
+            self.assertEqual(len(ctl._glide_waiting), 0)
+
+            # Halfway step -> still gliding
+            still = ctl._step_active_glides(t0 + 0.1)
+            self.assertTrue(still)
+            self.assertEqual(len(ctl._glide_waiting), 0)
+
+            # Re-pressing 0x33 mid-glide clears released_early so it stays held at target
+            ctl._emit_new_note_on(0x33, 0, 52, 80)
+            self.assertFalse(ctl._active_glides[0].released_early)
+
+            # Release again early, then let glide finish -> enters waiting at target
+            ctl._release_note_key(0x33, 0)
+            self.assertTrue(ctl._active_glides[0].released_early)
+            still = ctl._step_active_glides(t0 + 0.3)
+            self.assertFalse(still)
+            self.assertEqual(len(ctl._glide_waiting), 1)
+            midi.pitch_bend.assert_any_call(semitones_to_pb(4.0, 48.0), 1)
+
+            # Toggle off -> old behavior interrupts glide immediately on key-up
+            ctl.set_legato_glide_finish_on_release(False)
+            self.assertFalse(ctl.overlay_snapshot().settings_legato_glide_finish_on_release)
+            ctl._emit_new_note_on(0x35, 0, 55, 80)
+            self.assertEqual(len(ctl._active_glides), 1)
+            ctl._release_note_key(0x35, 0)
+            self.assertEqual(len(ctl._active_glides), 0)
+            self.assertEqual(len(ctl._glide_waiting), 1)
 
 
 if __name__ == "__main__":

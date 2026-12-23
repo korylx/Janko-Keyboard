@@ -215,6 +215,7 @@ class ActiveGlide:
     duration_s: float
     last_pb: int = 8192
     is_converged: bool = False
+    released_early: bool = False
 
     def bend_at(self, now: float) -> tuple[float, float]:
         """Return (progress 0..1, bend_st) at timestamp `now`."""

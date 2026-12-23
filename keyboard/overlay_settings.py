@@ -79,6 +79,7 @@ class SettingsWindow:
         self._chord_slide_ms_var: Any = None
         self._chord_slide_smooth_ms_var: Any = None
         self._legato_glide_grace_ms_var: Any = None
+        self._legato_glide_finish_var: Any = None
         self._freeze_cc_grace_ms_var: Any = None
         self._freeze_cc_pickup_tol_var: Any = None
         self._cont_dz_var: Any = None
@@ -667,6 +668,22 @@ class SettingsWindow:
             "write",
             lambda *_a: self._autosave_int(grace_ms_var, 0, 500, on_grace_ms),
         )
+        finish_glide_var = tk.IntVar(value=1)
+        self._legato_glide_finish_var = finish_glide_var
+        finish_glide_chk = tk.Checkbutton(
+            grace_row,
+            text="Finish legato glide on early key release",
+            variable=finish_glide_var,
+            bg=_BG,
+            fg=_STATUS_FG,
+            selectcolor=_KEY,
+            activebackground=_BG,
+            command=lambda: self._controller.set_legato_glide_finish_on_release(
+                bool(finish_glide_var.get())
+            ),
+        )
+        finish_glide_chk.pack(side="left", padx=(12, 4))
+        _no_takefocus(finish_glide_chk)
         freeze_row = tk.Frame(expr_fr, bg=_BG)
         freeze_row.pack(fill="x", pady=(4, 0))
         tk.Label(
@@ -2098,6 +2115,10 @@ class SettingsWindow:
                 want_gg = str(int(snap.settings_legato_glide_grace_ms))
                 if self._legato_glide_grace_ms_var.get() != want_gg:
                     self._legato_glide_grace_ms_var.set(want_gg)
+            if self._legato_glide_finish_var is not None:
+                want_gf = 1 if snap.settings_legato_glide_finish_on_release else 0
+                if int(self._legato_glide_finish_var.get()) != want_gf:
+                    self._legato_glide_finish_var.set(want_gf)
             if (
                 self._freeze_cc_grace_ms_var is not None
                 and focused is not self._freeze_cc_grace_ms_spin

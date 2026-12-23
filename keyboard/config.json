@@ -9,8 +9,8 @@
   "channel": 0,
   "dual_channel": true,
   "mpe": true,
-  "chord_slide_ms": 400,
-  "chord_slide_smooth_ms": 10,
+  "chord_slide_ms": 300,
+  "chord_slide_smooth_ms": 20,
   "mpe_pb_range": 48,
   "channel_high_rows": 1,
   "space_sustain_both": true,
@@ -114,7 +114,7 @@
     "enabled": true,
     "channel_at": false,
     "min_change": 2,
-    "deadzone": 0.5,
+    "deadzone": 0.4,
     "deadzone_raw": null,
     "start_pct": 0,
     "end_pct": 100
@@ -255,5 +255,8 @@
       "action": "freeze_cc"
     }
   },
-  "freeze_cc_grace_ms": 400
+  "freeze_cc_grace_ms": 30,
+  "legato_glide_finish_on_release": false,
+  "legato_glide_grace_ms": 100,
+  "freeze_cc_pickup_tolerance": 5
 }
