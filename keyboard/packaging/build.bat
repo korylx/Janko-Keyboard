@@ -18,6 +18,16 @@ if errorlevel 1 (
   goto :fail
 )
 
+py -3 -c "import PySide6" >nul 2>&1
+if errorlevel 1 (
+  echo PySide6 not installed. Installing from requirements.txt...
+  py -3 -m pip install -r requirements.txt
+  if errorlevel 1 (
+    echo ERROR: pip install -r requirements.txt failed.
+    goto :fail
+  )
+)
+
 py -3 -m PyInstaller --version >nul 2>&1
 if errorlevel 1 (
   echo PyInstaller not installed. Installing for this user...

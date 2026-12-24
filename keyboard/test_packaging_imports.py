@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "packaging"))
-from pyinstaller_hiddenimports import APP_MODULES, TK_MODULES
+from pyinstaller_hiddenimports import APP_MODULES, UI_MODULES
 
 # ctypes WINFUNCTYPE / WinDLL — import only on Windows (Linux CI still checks the rest).
 _WIN32_ONLY_MODULES = frozenset(
@@ -39,10 +39,10 @@ class PackagingImportTests(unittest.TestCase):
     def test_win32_modules_listed(self) -> None:
         self.assertTrue(_WIN32_ONLY_MODULES <= frozenset(APP_MODULES))
 
-    def test_tk_modules_exist_on_windows_only(self) -> None:
+    def test_ui_modules_exist_on_windows_only(self) -> None:
         if sys.platform != "win32":
-            self.skipTest("tkinter not required on non-Windows CI")
-        for name in TK_MODULES:
+            self.skipTest("PySide6 not required on non-Windows CI")
+        for name in UI_MODULES:
             importlib.import_module(name)
 
 

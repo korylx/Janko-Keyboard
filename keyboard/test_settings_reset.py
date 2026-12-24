@@ -40,6 +40,8 @@ class SettingsResetTests(unittest.TestCase):
         self.assertEqual(methods.count("set_aftertouch_enabled"), 1)
         self.assertEqual(methods.count("set_high_row_octave_offset"), 1)
         self.assertEqual(methods.count("reset_default_key_remaps"), 1)
+        self.assertEqual(methods.count("clear_strike_calibration_clusters"), 1)
+        self.assertEqual(methods.count("cancel_strike_calibration_sweep"), 1)
         self.assertEqual(methods.count("set_strike_calibration_enabled"), 1)
 
     def test_unknown_panel_is_rejected(self) -> None:

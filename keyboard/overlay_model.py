@@ -208,6 +208,7 @@ class OverlaySnapshot:
     settings_overlay_always_on_top: bool = False
     settings_start_armed: bool = True
     settings_sharps_as_flats: bool = False
+    settings_manual_kb_rgb: bool = False
     hall_hardware_ready: bool = False
     settings_vel_mode: str = "humanize"
     settings_vel_baseline: int = 80

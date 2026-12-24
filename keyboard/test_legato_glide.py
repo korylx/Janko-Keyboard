@@ -378,6 +378,101 @@ class LegatoGlideControllerTests(unittest.TestCase):
             self.assertEqual(len(ctl._active_glides), 0)
             self.assertEqual(len(ctl._glide_waiting), 1)
 
+    def test_overlay_snapshot_fields_match_ui_references(self) -> None:
+        import dataclasses
+        import glob
+        import re
+        from pathlib import Path
+        from overlay_model import OverlaySnapshot
+
+        fields = {f.name for f in dataclasses.fields(OverlaySnapshot)}
+        kb_dir = Path(__file__).resolve().parent
+        for path in sorted(kb_dir.glob("overlay_*.py")):
+            used = set(re.findall(r"snap\.([a-zA-Z0-9_]+)", path.read_text(encoding="utf-8")))
+            missing = sorted(used - fields)
+            self.assertEqual(missing, [], f"{path.name} references unknown OverlaySnapshot fields: {missing}")
+
+    def test_settings_window_syncs_legato_finish_on_release_false(self) -> None:
+        import sys
+        import types
+        from unittest.mock import MagicMock, patch
+        from overlay_model import make_snapshot
+
+        pyside = types.ModuleType("PySide6")
+        qtcore = types.ModuleType("PySide6.QtCore")
+        qtgui = types.ModuleType("PySide6.QtGui")
+        qtwidgets = types.ModuleType("PySide6.QtWidgets")
+
+        class _StubWidget:
+            def __init__(self, *args, **kwargs) -> None:
+                pass
+
+            def __getattr__(self, _name: str):
+                return MagicMock()
+
+        qtcore.Qt = MagicMock()
+        qtcore.QPointF = MagicMock()
+        qtcore.QRectF = MagicMock()
+        qtcore.QTimer = MagicMock()
+        for name in ("QColor", "QFont", "QPainter", "QPen"):
+            setattr(qtgui, name, MagicMock())
+        for name in (
+            "QApplication",
+            "QCheckBox",
+            "QComboBox",
+            "QDialog",
+            "QDoubleSpinBox",
+            "QFrame",
+            "QGroupBox",
+            "QHBoxLayout",
+            "QLabel",
+            "QLineEdit",
+            "QMessageBox",
+            "QPushButton",
+            "QScrollArea",
+            "QSpinBox",
+            "QStackedWidget",
+            "QTabWidget",
+            "QVBoxLayout",
+            "QWidget",
+        ):
+            setattr(qtwidgets, name, MagicMock(side_effect=lambda *a, **k: MagicMock()))
+        qtwidgets.QWidget = _StubWidget
+        qtwidgets.QDialog = MagicMock()
+        qtwidgets.QDialog.DialogCode.Accepted = 1
+
+        with patch.dict(
+            sys.modules,
+            {
+                "PySide6": pyside,
+                "PySide6.QtCore": qtcore,
+                "PySide6.QtGui": qtgui,
+                "PySide6.QtWidgets": qtwidgets,
+            },
+        ):
+            from overlay_settings import SettingsWindow
+
+            def _make_spin(*_a, **_k):
+                m = MagicMock()
+                m.hasFocus.return_value = False
+                return m
+
+            qtwidgets.QSpinBox = MagicMock(side_effect=_make_spin)
+            qtwidgets.QDoubleSpinBox = MagicMock(side_effect=_make_spin)
+
+            snap = make_snapshot(
+                settings_legato_glide_finish_on_release=False,
+                settings_actuation_raw=140,
+                settings_stroke_max_ms=250,
+            )
+            ctl = MagicMock()
+            ctl.overlay_snapshot.return_value = snap
+            sw = SettingsWindow(ctl)
+            sw.open_or_raise(MagicMock())
+            sw._legato_finish_chk.setChecked.assert_called_with(False)
+            sw._actuation_spin.setValue.assert_called_with(140)
+            sw._stroke_max_spin.setValue.assert_called_with(250.0)
+
 
 if __name__ == "__main__":
     unittest.main()

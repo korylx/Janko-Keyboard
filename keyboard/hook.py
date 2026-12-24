@@ -237,6 +237,7 @@ class KeyboardController:
         arm_chord_vk: object | None = None,
         start_armed: bool = True,
         bottom_rows_semitones: int = 2,
+        transpose: int = 0,
         scale_light: dict | None = None,
         gui_raw_keyboard: bool = False,
         key_remaps: dict | None = None,
@@ -407,7 +408,7 @@ class KeyboardController:
         self._held_notes: dict[tuple[int, int], int] = {}  # (device, vk) -> sounding midi
         self._space = False
         self._space_devices: set[int] = set()
-        self._transpose = 0
+        self._transpose = max(-24, min(24, int(transpose)))
         self._octave: dict[int, int] = {}
         self._pedal_low = False
         self._pedal_high = False
@@ -440,6 +441,7 @@ class KeyboardController:
         self._overlay_down: set[int] = set()
         sl = dict(scale_light or {})
         self.scale_light_enabled = bool(sl.get("enabled", False))
+        self._manual_kb_rgb = bool(sl.get("manual_rgb", False))
         self._scale_mode = str(sl.get("mode", "ionian"))
         self._lock_tonic_position = bool(sl.get("lock_tonic_position", False))
         tonic_raw = sl.get("tonic", 0)
@@ -653,6 +655,10 @@ class KeyboardController:
             tonic_pc=self._scale_tonic_pc,
             lock_tonic_position=self._lock_tonic_position,
         )
+        sl = self._config_ref.setdefault("scale_light", {})
+        if isinstance(sl, dict):
+            sl["manual_rgb"] = bool(self._manual_kb_rgb)
+        self._config_ref["transpose"] = int(self._transpose)
         self._persist_config()
 
     def _persist_overlay_layout(self) -> None:
@@ -686,7 +692,7 @@ class KeyboardController:
     def set_strike_calibration_midi(self, *, midi_soft: int, midi_hard: int) -> None:
         self._cal.set_midi(midi_soft=midi_soft, midi_hard=midi_hard)
 
-    def start_strike_calibration_sweep(self, *, n_bins: int = 7) -> None:
+    def start_strike_calibration_sweep(self, *, n_bins: int = 12) -> None:
         self._cal.start_sweep(n_bins=n_bins)
 
     def finish_strike_calibration_sweep(self) -> str:
@@ -2078,7 +2084,7 @@ class KeyboardController:
         if self._config_ref is not None:
             self._config_ref["key_remaps"] = key_remaps_to_config(self._key_remaps)
             self._persist_config()
-        self.request_scale_light_refresh(force=True)
+        self._auto_refresh_kb_rgb()
 
     def clear_all_key_remaps(self) -> None:
         with self._lock:
@@ -2089,7 +2095,7 @@ class KeyboardController:
         if self._config_ref is not None:
             self._config_ref["key_remaps"] = {}
             self._persist_config()
-        self.request_scale_light_refresh(force=True)
+        self._auto_refresh_kb_rgb()
 
     def apply_key_remaps(self, remaps: dict[int, KeyRemap]) -> None:
         with self._lock:
@@ -2102,7 +2108,7 @@ class KeyboardController:
         if self._config_ref is not None:
             self._config_ref["key_remaps"] = key_remaps_to_config(self._key_remaps)
             self._persist_config()
-        self.request_scale_light_refresh(force=True)
+        self._auto_refresh_kb_rgb()
 
     def reset_default_key_remaps(self) -> None:
         with self._lock:
@@ -2113,7 +2119,7 @@ class KeyboardController:
         if self._config_ref is not None:
             self._config_ref["key_remaps"] = key_remaps_to_config(self._key_remaps)
             self._persist_config()
-        self.request_scale_light_refresh(force=True)
+        self._auto_refresh_kb_rgb()
 
     def set_space_pedal_enabled(self, enabled: bool) -> None:
         en = bool(enabled)
@@ -2200,6 +2206,56 @@ class KeyboardController:
             ov = self._config_ref.setdefault("overlay", {})
             ov["always_on_top"] = bool(enabled)
             self._persist_config()
+
+    def overlay_geometry(self) -> tuple[int | None, int | None, int, int]:
+        if self._config_ref is None:
+            return None, None, 980, 520
+        ov = self._config_ref.get("overlay") or {}
+        x = ov.get("x")
+        y = ov.get("y")
+        w = max(720, int(ov.get("width", 980) or 980))
+        h = max(380, int(ov.get("height", 520) or 520))
+        return (
+            int(x) if x is not None else None,
+            int(y) if y is not None else None,
+            w,
+            h,
+        )
+
+    def set_overlay_geometry(self, x: int, y: int, width: int, height: int) -> None:
+        if self._config_ref is None:
+            return
+        ov = self._config_ref.setdefault("overlay", {})
+        ov["x"] = int(x)
+        ov["y"] = int(y)
+        ov["width"] = max(720, int(width))
+        ov["height"] = max(380, int(height))
+        self._persist_config()
+
+    def settings_geometry(self) -> tuple[int | None, int | None, int, int]:
+        if self._config_ref is None:
+            return None, None, 920, 680
+        ov = self._config_ref.get("overlay") or {}
+        x = ov.get("settings_x")
+        y = ov.get("settings_y")
+        w = max(720, int(ov.get("settings_width", 920) or 920))
+        h = max(480, int(ov.get("settings_height", 680) or 680))
+        return (
+            int(x) if x is not None else None,
+            int(y) if y is not None else None,
+            w,
+            h,
+        )
+
+    def set_settings_geometry(self, x: int, y: int, width: int, height: int) -> None:
+        if self._config_ref is None:
+            return
+        ov = self._config_ref.setdefault("overlay", {})
+        ov["settings_x"] = int(x)
+        ov["settings_y"] = int(y)
+        ov["settings_width"] = max(720, int(width))
+        ov["settings_height"] = max(480, int(height))
+        self._persist_config()
 
     def set_sharps_as_flats(self, enabled: bool) -> None:
         self._sharps_as_flats = bool(enabled)
@@ -3276,6 +3332,15 @@ class KeyboardController:
         if worker is not None:
             worker.request_refresh(force=force)
 
+    def _auto_refresh_kb_rgb(self) -> None:
+        if not self._manual_kb_rgb and self.scale_light_enabled:
+            self.request_scale_light_refresh(force=False)
+
+    def set_manual_kb_rgb(self, enabled: bool) -> None:
+        with self._lock:
+            self._manual_kb_rgb = bool(enabled)
+        self._persist_scale_light()
+
     def upload_keyboard_rgb(self) -> None:
         self.request_scale_light_refresh(force=True)
 
@@ -3287,6 +3352,8 @@ class KeyboardController:
         with self._lock:
             self.scale_light_enabled = bool(enabled)
         self._persist_scale_light()
+        if self.scale_light_enabled:
+            self._auto_refresh_kb_rgb()
 
     def set_scale_mode(self, mode: str) -> None:
         changed = False
@@ -3297,33 +3364,22 @@ class KeyboardController:
                 changed = True
         if changed:
             self._persist_scale_light()
+            self._auto_refresh_kb_rgb()
 
     def set_scale_tonic_pc(self, pc: int) -> None:
         changed = False
-        transpose_changed = False
         with self._lock:
             pc = int(pc) % 12
-            if self._lock_tonic_position and self._scale_tonic_pc != pc:
-                old_pc = self._scale_tonic_pc
-                delta = (pc - old_pc + 6) % 12 - 6
-                old_tr = self._transpose
-                target_tr = self._clamp_transpose(old_tr + delta)
-                actual_delta = target_tr - old_tr
-                new_pc = (old_pc + actual_delta) % 12
-                if target_tr != old_tr:
-                    self._transpose = target_tr
-                    transpose_changed = True
-                if new_pc != old_pc:
-                    self._scale_tonic_pc = new_pc
-                    changed = True
-            elif self._scale_tonic_pc != pc:
+            if self._scale_tonic_pc != pc:
                 self._scale_tonic_pc = pc
                 changed = True
-        if transpose_changed:
+        if changed:
             self._emit_status()
         # Persist even when the selected tonic matches the runtime value. This
         # also repairs stale/missing config state after a reset or config reload.
         self._persist_scale_light()
+        if changed:
+            self._auto_refresh_kb_rgb()
 
     def set_lock_tonic_position(self, locked: bool) -> None:
         changed = False
@@ -3341,12 +3397,14 @@ class KeyboardController:
             self._high_row_octave_offset = int(semitones)
         self._emit_status()
         self._persist_overlay_layout()
+        self._auto_refresh_kb_rgb()
 
     def set_lower_row_octave_offset(self, semitones: int) -> None:
         with self._lock:
             self._lower_row_octave_offset = int(semitones)
         self._emit_status()
         self._persist_overlay_layout()
+        self._auto_refresh_kb_rgb()
 
     def _clamp_transpose(self, semitones: int) -> int:
         return max(-24, min(24, int(semitones)))
@@ -3354,20 +3412,30 @@ class KeyboardController:
     def set_transpose(self, semitones: int) -> None:
         changed = False
         with self._lock:
+            old_tr = self._transpose
             target = self._clamp_transpose(semitones)
-            if self._transpose != target:
+            if old_tr != target:
+                delta = target - old_tr
                 self._transpose = target
+                self._scale_tonic_pc = (self._scale_tonic_pc + delta) % 12
                 changed = True
         if changed:
             self._emit_status()
+            self._persist_scale_light()
+            self._auto_refresh_kb_rgb()
 
     def nudge_transpose(self, delta: int) -> None:
         with self._lock:
-            target = self._clamp_transpose(self._transpose + int(delta))
-            if target == self._transpose:
+            old_tr = self._transpose
+            target = self._clamp_transpose(old_tr + int(delta))
+            if target == old_tr:
                 return
+            actual_delta = target - old_tr
             self._transpose = target
+            self._scale_tonic_pc = (self._scale_tonic_pc + actual_delta) % 12
         self._emit_status()
+        self._persist_scale_light()
+        self._auto_refresh_kb_rgb()
 
     def scale_light_params(self) -> dict[str, Any]:
         with self._lock:
@@ -3522,6 +3590,7 @@ class KeyboardController:
                 settings_overlay_always_on_top=bool(self._overlay_always_on_top),
                 settings_start_armed=bool(self._start_armed_pref),
                 settings_sharps_as_flats=bool(self._sharps_as_flats),
+                settings_manual_kb_rgb=bool(self._manual_kb_rgb),
                 key_remaps=tuple(
                     (int(vk), key_remap_to_dict(r))
                     for vk, r in sorted(self._key_remaps.items())

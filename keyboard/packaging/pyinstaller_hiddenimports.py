@@ -9,6 +9,9 @@ APP_MODULES: tuple[str, ...] = (
     "overlay_remap",
     "overlay_settings",
     "overlay_model",
+    "qt_theme",
+    "settings_reset",
+    "status_sink",
     "key_remaps",
     "remap_presets",
     "mpe_chord_slide",
@@ -38,12 +41,13 @@ APP_MODULES: tuple[str, ...] = (
     "mouse_cc",
 )
 
-# Tk / ttk used only from overlay_ui (lazy imports still need hooks for frozen builds)
-TK_MODULES: tuple[str, ...] = (
-    "tkinter",
-    "_tkinter",
-    "tkinter.ttk",
-    "tkinter.constants",
+# PySide6 GUI modules (lazy imports inside overlay_* still need hooks for frozen builds)
+UI_MODULES: tuple[str, ...] = (
+    "PySide6",
+    "PySide6.QtCore",
+    "PySide6.QtGui",
+    "PySide6.QtWidgets",
+    "PySide6.QtSvg",
 )
 
-HIDDEN_IMPORTS: list[str] = list(APP_MODULES) + list(TK_MODULES)
+HIDDEN_IMPORTS: list[str] = list(APP_MODULES) + list(UI_MODULES)

@@ -8,9 +8,9 @@
   "start_armed": true,
   "channel": 0,
   "dual_channel": true,
-  "mpe": true,
-  "chord_slide_ms": 300,
-  "chord_slide_smooth_ms": 20,
+  "mpe": false,
+  "chord_slide_ms": 100,
+  "chord_slide_smooth_ms": 0,
   "mpe_pb_range": 48,
   "channel_high_rows": 1,
   "space_sustain_both": true,
@@ -39,8 +39,8 @@
     ],
     "humanize": {
       "mean": 80,
-      "sd": 25,
-      "correlation": 0.65
+      "sd": 10.0,
+      "correlation": 0.25
     },
     "fixed": {
       "default": 80
@@ -69,40 +69,60 @@
       "curve": "linear"
     },
     "strike": {
-      "stroke_max_ms": 200,
+      "stroke_max_ms": 360,
       "calibration": {
         "enabled": true,
-        "midi_soft": 15,
+        "midi_soft": 1,
         "midi_hard": 127,
-        "signal_soft": 3.613,
-        "signal_hard": 263.001,
+        "signal_soft": 8.97,
+        "signal_hard": 96.768,
         "knots": [
           {
-            "signal": 3.613,
-            "midi": 15
+            "signal": 8.97,
+            "midi": 1
           },
           {
-            "signal": 14.161,
-            "midi": 36
+            "signal": 12.545,
+            "midi": 12
           },
           {
-            "signal": 15.576,
-            "midi": 55
+            "signal": 19.697,
+            "midi": 28
           },
           {
-            "signal": 30.589,
-            "midi": 75
+            "signal": 28.113,
+            "midi": 42
           },
           {
-            "signal": 76.658,
-            "midi": 91
+            "signal": 30.585,
+            "midi": 54
           },
           {
-            "signal": 121.158,
-            "midi": 108
+            "signal": 33.425,
+            "midi": 65
           },
           {
-            "signal": 263.001,
+            "signal": 38.759,
+            "midi": 76
+          },
+          {
+            "signal": 46.916,
+            "midi": 85
+          },
+          {
+            "signal": 52.04,
+            "midi": 94
+          },
+          {
+            "signal": 56.805,
+            "midi": 102
+          },
+          {
+            "signal": 68.151,
+            "midi": 112
+          },
+          {
+            "signal": 96.768,
             "midi": 127
           }
         ]
@@ -116,7 +136,7 @@
     "min_change": 2,
     "deadzone": 0.4,
     "deadzone_raw": null,
-    "start_pct": 0,
+    "start_pct": 20,
     "end_pct": 100
   },
   "scale_fun_keys": true,
@@ -136,12 +156,20 @@
     "always_on_top": true,
     "sharps_as_flats": true,
     "high_row_octave_offset": 0,
-    "lower_row_octave_offset": 0
+    "lower_row_octave_offset": 0,
+    "settings_x": 558,
+    "settings_y": 346,
+    "settings_width": 920,
+    "settings_height": 680,
+    "x": 506,
+    "y": 429,
+    "width": 980,
+    "height": 394
   },
   "scale_light": {
     "enabled": true,
-    "mode": "lydian",
-    "tonic": "C",
+    "mode": "ionian",
+    "tonic": "E",
     "debounce_ms": 400,
     "flash_cooldown_ms": 10000,
     "flash_page_gap_ms": 100,
@@ -255,8 +283,9 @@
       "action": "freeze_cc"
     }
   },
-  "freeze_cc_grace_ms": 30,
-  "legato_glide_finish_on_release": false,
-  "legato_glide_grace_ms": 100,
-  "freeze_cc_pickup_tolerance": 5
+  "freeze_cc_grace_ms": 300,
+  "legato_glide_finish_on_release": true,
+  "legato_glide_grace_ms": 200,
+  "freeze_cc_pickup_tolerance": 10,
+  "transpose": 2
 }

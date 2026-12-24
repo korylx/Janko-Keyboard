@@ -26,6 +26,11 @@ def main() -> int:
         errors.append(
             f"config.json not in _internal (runtime will seed from bundle): {bundled_cfg}"
         )
+    if internal.is_dir():
+        for asset in ("checkmark.svg", "arrow_up.svg", "arrow_down.svg"):
+            asset_path = internal / asset
+            if not asset_path.is_file():
+                errors.append(f"missing UI SVG asset in _internal: {asset_path}")
     if errors:
         print("verify_dist FAILED:", file=sys.stderr)
         for line in errors:

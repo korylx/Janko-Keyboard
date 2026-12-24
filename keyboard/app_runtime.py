@@ -371,6 +371,7 @@ class MidiRuntime:
             arm_chord_vk=cfg.get("arm_chord_vk", "a"),
             start_armed=bool(cfg.get("start_armed", True)),
             bottom_rows_semitones=int(cfg.get("bottom_rows_semitones", 2)),
+            transpose=int(cfg.get("transpose", 0)),
             scale_light=scale_light_cfg,
             gui_raw_keyboard=self._gui_raw_keyboard,
             key_remaps=cfg.get("key_remaps"),

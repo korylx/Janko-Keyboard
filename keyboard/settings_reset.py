@@ -12,29 +12,25 @@ SETTINGS_DEFAULTS: dict[str, dict[str, Any]] = {
     },
     "Window": {"always_on_top": True, "start_armed": True, "sharps_as_flats": True},
     "Expression": {
-        "aftertouch": True, "channel_at": False, "deadzone": 0.4, "at_start_pct": 0, "at_end_pct": 100,
-        "chord_slide_ms": 300, "chord_slide_smooth_ms": 20, "legato_glide_grace_ms": 100,
+        "aftertouch": True, "channel_at": False, "deadzone": 0.4, "at_start_pct": 0, "at_end_pct": 0,
+        "chord_slide_ms": 100, "chord_slide_smooth_ms": 0, "legato_glide_grace_ms": 200,
         "legato_glide_finish_on_release": True,
-        "freeze_cc_grace_ms": 30, "freeze_cc_pickup_tolerance": 5,
+        "freeze_cc_grace_ms": 300, "freeze_cc_pickup_tolerance": 10,
+        "continuous_deadzone": 0.1,
         "space_enabled": True, "space_invert": False,
         "hall_enabled": True,
     },
     "Non-HE Velocity": {
-        "mode": "humanize", "baseline": 80, "sd": 25.0, "correlation": 0.65,
+        "mode": "humanize", "baseline": 80, "sd": 0.0, "correlation": 0.25,
     },
     "Layout": {"high_octave": 0, "low_octave": 0},
     "Remap keys": {},
     "Strike velocity": {
-        "actuation_raw": 150, "stroke_max_ms": 200, "cal_enabled": True,
-        "midi_soft": 15, "midi_hard": 127,
+        "actuation_raw": 77, "stroke_max_ms": 200, "cal_enabled": True,
+        "midi_soft": 1, "midi_hard": 127,
         "knots": (
-            (5.362, 15),
-            (14.534, 63),
-            (22.278, 76),
-            (32.496, 87),
-            (59.943, 97),
-            (183.784, 97),
-            (212.942, 127),
+            (4.604, 1),
+            (151.855, 127),
         ),
     },
 }
@@ -72,6 +68,7 @@ def apply_settings_reset(controller: Any, panel: str | None = None) -> tuple[str
             )
             controller.set_freeze_cc_grace_ms(d["freeze_cc_grace_ms"])
             controller.set_freeze_cc_pickup_tolerance(d["freeze_cc_pickup_tolerance"])
+            controller.set_continuous_deadzone(d["continuous_deadzone"])
             controller.set_space_pedal_enabled(d["space_enabled"])
             controller.set_space_pedal_invert(d["space_invert"])
             controller.set_hall_enabled(d["hall_enabled"])
@@ -88,6 +85,8 @@ def apply_settings_reset(controller: Any, panel: str | None = None) -> tuple[str
         elif name == "Remap keys":
             controller.reset_default_key_remaps()
         elif name == "Strike velocity":
+            controller.clear_strike_calibration_clusters()
+            controller.cancel_strike_calibration_sweep()
             controller.set_hall_actuation_raw(d["actuation_raw"])
             controller.set_stroke_max_ms(d["stroke_max_ms"])
             controller.set_strike_calibration_midi(

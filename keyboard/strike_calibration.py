@@ -202,7 +202,7 @@ def build_knots_quantile_map(
     *,
     midi_lo: int,
     midi_hi: int,
-    n_knots: int = 7,
+    n_knots: int = 12,
     min_total: int = MIN_SWEEP_SAMPLES,
     p_lo: float = 0.02,
     p_hi: float = 0.98,
@@ -266,7 +266,7 @@ def build_knots_from_sweep(
     *,
     midi_lo: int,
     midi_hi: int,
-    n_bins: int = 7,
+    n_bins: int = 12,
     min_total: int = MIN_SWEEP_SAMPLES,
     min_per_bin: int = MIN_SAMPLES_PER_BIN,
 ) -> SweepBuildResult:

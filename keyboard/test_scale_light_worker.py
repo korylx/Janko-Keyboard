@@ -110,10 +110,21 @@ def test_gui_rgb_controls_do_not_trigger_keyboard_upload_until_button() -> None:
     ctl.bind_scale_light_worker(worker)
     assert ctl.overlay_snapshot().keyboard_rgb_supported
 
+    # Auto-refresh is on by default (debounced, force=False)
     ctl.set_scale_light_enabled(True)
     ctl.set_scale_mode("dorian")
     ctl.set_scale_tonic_pc(2)
     ctl.set_transpose(2)
+    assert worker.request_refresh.call_count == 4
+    worker.request_refresh.assert_called_with(force=False)
+
+    # Enabling manual RGB mode suppresses auto-refresh until Update KB RGB is clicked
+    worker.request_refresh.reset_mock()
+    ctl.set_manual_kb_rgb(True)
+    assert ctl.overlay_snapshot().settings_manual_kb_rgb
+    ctl.set_scale_mode("phrygian")
+    ctl.set_scale_tonic_pc(4)
+    ctl.set_transpose(1)
     worker.request_refresh.assert_not_called()
 
     ctl.upload_keyboard_rgb()

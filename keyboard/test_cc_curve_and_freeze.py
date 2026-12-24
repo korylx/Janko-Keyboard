@@ -209,60 +209,74 @@ class CcCurveAndFreezeTests(unittest.TestCase):
         import sys
         import types
 
-        tk = types.ModuleType("tkinter")
-        ttk = types.ModuleType("tkinter.ttk")
-        mb = types.ModuleType("tkinter.messagebox")
+        pyside = types.ModuleType("PySide6")
+        qtcore = types.ModuleType("PySide6.QtCore")
+        qtgui = types.ModuleType("PySide6.QtGui")
+        qtwidgets = types.ModuleType("PySide6.QtWidgets")
+
+        class _StubWidget:
+            def __init__(self, *args, **kwargs) -> None:
+                pass
+
+            def __getattr__(self, _name: str):
+                return MagicMock()
+
+        qtcore.Qt = MagicMock()
+        qtcore.QPointF = MagicMock()
+        qtcore.QRectF = MagicMock()
+        qtcore.QTimer = MagicMock()
+        for name in ("QColor", "QFont", "QPainter", "QPen"):
+            setattr(qtgui, name, MagicMock())
         for name in (
-            "Toplevel",
-            "Frame",
-            "Label",
-            "LabelFrame",
-            "Entry",
-            "Button",
-            "Checkbutton",
-            "Spinbox",
-            "StringVar",
-            "IntVar",
-            "Canvas",
+            "QApplication",
+            "QCheckBox",
+            "QComboBox",
+            "QDialog",
+            "QDoubleSpinBox",
+            "QFrame",
+            "QGroupBox",
+            "QHBoxLayout",
+            "QLabel",
+            "QLineEdit",
+            "QMessageBox",
+            "QPushButton",
+            "QScrollArea",
+            "QSpinBox",
+            "QStackedWidget",
+            "QTabWidget",
+            "QVBoxLayout",
+            "QWidget",
         ):
-            setattr(tk, name, MagicMock())
-        ttk.Combobox = MagicMock()
-        ttk.Notebook = MagicMock()
-        ttk.Scrollbar = MagicMock()
-        ttk.Style = MagicMock()
-        mb.showerror = MagicMock()
-        tk.ttk = ttk
-        tk.messagebox = mb
+            setattr(qtwidgets, name, MagicMock())
+        qtwidgets.QWidget = _StubWidget
+        qtwidgets.QDialog = MagicMock()
+        qtwidgets.QDialog.DialogCode.Accepted = 1
+        qtwidgets.QTabWidget.return_value = MagicMock()
 
         with patch.dict(
             sys.modules,
-            {"tkinter": tk, "tkinter.ttk": ttk, "tkinter.messagebox": mb},
+            {
+                "PySide6": pyside,
+                "PySide6.QtCore": qtcore,
+                "PySide6.QtGui": qtgui,
+                "PySide6.QtWidgets": qtwidgets,
+            },
         ):
             from overlay_remap import KeyRemapPanel
             from overlay_settings import SettingsWindow
 
             ctl = MagicMock()
-            container = MagicMock()
-            top = container.winfo_toplevel.return_value
-            for attr, val in (
-                ("winfo_rootx", 100),
-                ("winfo_rooty", 100),
-                ("winfo_width", 800),
-                ("winfo_height", 600),
-                ("winfo_reqwidth", 240),
-                ("winfo_reqheight", 120),
-            ):
-                setattr(getattr(top, attr), "return_value", val)
-                setattr(getattr(tk.Toplevel.return_value, attr), "return_value", val)
             panel = KeyRemapPanel(ctl)
-            panel.build_into(container)
+            panel.build_into(MagicMock())
             panel._on_create_preset()
-            self.assertEqual(len(tk.Toplevel.call_args_list), 1)
-            self.assertEqual(mb.showerror.call_args_list, [])
+            self.assertEqual(len(qtwidgets.QDialog.call_args_list), 1)
+            self.assertEqual(qtwidgets.QMessageBox.critical.call_args_list, [])
 
             sw = SettingsWindow(ctl)
             sw.open_or_raise(MagicMock(), tab="remap")
-            ttk.Notebook.return_value.select.assert_called_once_with(sw._remap_tab)
+            qtwidgets.QTabWidget.return_value.setCurrentWidget.assert_called_once_with(
+                sw._remap_tab
+            )
 
     def test_scale_rgb_colors_remapped_cc_freeze_and_slide_keys(self) -> None:
         from attackshark_analog import FACTORY_3123
@@ -374,6 +388,38 @@ class CcCurveAndFreezeTests(unittest.TestCase):
             midi.pitch_bend.reset_mock()
             ctl._handle_binary_pitch_bend(33, True)
             midi.pitch_bend.assert_called_with(PITCH_CENTER, 1)
+
+    def test_overlay_and_settings_geometry_persistence(self) -> None:
+        proc = MagicMock()
+        cfg: dict = {}
+        with (
+            patch("hook.user32", MagicMock()),
+            patch("hook.LowLevelKeyboardProc", proc),
+            patch("hook.LowLevelMouseProc", proc),
+        ):
+            from hook import KeyboardController
+
+            ctl = KeyboardController(
+                MagicMock(),
+                root_note=48,
+                velocities={"default": 80},
+                hall_analog=None,
+                hall_effect={"enabled": False},
+                aftertouch={"enabled": False},
+            )
+            ctl._config_ref = cfg
+            self.assertEqual(ctl.overlay_geometry(), (None, None, 980, 520))
+            ctl.set_overlay_geometry(120, 240, 1050, 560)
+            self.assertEqual(ctl.overlay_geometry(), (120, 240, 1050, 560))
+
+            self.assertEqual(ctl.settings_geometry(), (None, None, 920, 680))
+            ctl.set_settings_geometry(300, 150, 960, 700)
+            self.assertEqual(ctl.settings_geometry(), (300, 150, 960, 700))
+
+            ctl.set_scale_tonic_pc(4)  # E
+            ctl.set_transpose(-4)      # E - 4 -> C on same physical key
+            self.assertEqual(cfg["transpose"], -4)
+            self.assertEqual(cfg["scale_light"]["tonic"], "C")
 
 
 if __name__ == "__main__":

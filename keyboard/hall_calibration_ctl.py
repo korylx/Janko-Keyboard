@@ -36,7 +36,7 @@ class StrikeCalibrationController:
         self._capture: str | None = None
         self.sweep_active = False
         self._sweep_samples: list[float] = []
-        self._sweep_bin_count = 7
+        self._sweep_bin_count = 12
         self._base_knots: list[StrikeCalibKnot] = list(self.calibration.knots)
         self.cluster_active = False
         self._cluster_samples: list[float] = []
@@ -112,7 +112,7 @@ class StrikeCalibrationController:
             self._sync_two_knots()
         self._on_persist(self.calibration)
 
-    def start_sweep(self, *, n_bins: int = 7) -> None:
+    def start_sweep(self, *, n_bins: int = 12) -> None:
         self.sweep_active = True
         self.cluster_active = False
         self._sweep_samples.clear()

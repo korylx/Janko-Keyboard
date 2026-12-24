@@ -1,4 +1,4 @@
-"""Unit tests for locking tonic position when changing key."""
+"""Unit tests for capo-style transpose and manual tonic selection."""
 
 from __future__ import annotations
 
@@ -32,11 +32,11 @@ def _make_controller(*, root_note: int = 46, scale_light: dict | None = None):
         )
 
 
-class TonicLockTests(unittest.TestCase):
-    def test_unlocked_tonic_change_moves_tonic_without_transposing(self) -> None:
+class CapoTransposeAndTonicTests(unittest.TestCase):
+    def test_manual_tonic_change_moves_tonic_without_transposing(self) -> None:
         ctl = _make_controller(
             root_note=46,
-            scale_light={"enabled": True, "mode": "ionian", "tonic": "C", "lock_tonic_position": False},
+            scale_light={"enabled": True, "mode": "ionian", "tonic": "C"},
         )
         ctl.set_scale_tonic_pc(2)  # D
         snap = ctl.overlay_snapshot()
@@ -47,10 +47,10 @@ class TonicLockTests(unittest.TestCase):
         self.assertNotEqual(fills[VK_1], OVERLAY_TONIC)
         self.assertEqual(key_labels(snap)[VK_1][1], "C2")
 
-    def test_locked_tonic_change_transposes_and_keeps_tonic_on_key_1(self) -> None:
+    def test_transpose_moves_pitch_and_tonic_together_keeping_key_1_cyan(self) -> None:
         ctl = _make_controller(
             root_note=46,
-            scale_light={"enabled": True, "mode": "ionian", "tonic": "C", "lock_tonic_position": True},
+            scale_light={"enabled": True, "mode": "ionian", "tonic": "C"},
         )
         snap_c = ctl.overlay_snapshot()
         fills_c = scale_overlay_fills(snap_c)
@@ -66,7 +66,7 @@ class TonicLockTests(unittest.TestCase):
         self.assertEqual(fills_c[VK_1], OVERLAY_TONIC)
         self.assertEqual(key_labels(snap_c)[VK_1][1], "C2")
 
-        ctl.set_scale_tonic_pc(2)  # C -> D (+2)
+        ctl.set_transpose(2)  # C + 2 -> D on the exact same physical key
         snap_d = ctl.overlay_snapshot()
         self.assertEqual(snap_d.scale_tonic_pc, 2)
         self.assertEqual(snap_d.transpose, 2)
@@ -83,56 +83,23 @@ class TonicLockTests(unittest.TestCase):
         )
         self.assertEqual(blob_d, blob_c)
 
-    def test_locked_tonic_uses_shortest_semitone_step(self) -> None:
-        ctl = _make_controller(
-            root_note=46,
-            scale_light={"enabled": True, "mode": "ionian", "tonic": "C", "lock_tonic_position": True},
-        )
-        ctl.set_scale_tonic_pc(11)  # C -> B (-1, not +11)
-        snap = ctl.overlay_snapshot()
-        self.assertEqual(snap.scale_tonic_pc, 11)
-        self.assertEqual(snap.transpose, -1)
-        self.assertEqual(key_labels(snap)[VK_1][1], "B1")
-        self.assertEqual(scale_overlay_fills(snap)[VK_1], OVERLAY_TONIC)
+        ctl.nudge_transpose(-3)  # D - 3 -> B (-1) on the exact same physical key
+        snap_b = ctl.overlay_snapshot()
+        self.assertEqual(snap_b.scale_tonic_pc, 11)
+        self.assertEqual(snap_b.transpose, -1)
+        self.assertEqual(key_labels(snap_b)[VK_1][1], "B1")
+        self.assertEqual(scale_overlay_fills(snap_b), fills_c)
 
-    def test_manual_transpose_still_moves_tonic_when_locked(self) -> None:
-        ctl = _make_controller(
-            root_note=46,
-            scale_light={"enabled": True, "mode": "ionian", "tonic": "C", "lock_tonic_position": True},
-        )
-        ctl.set_scale_tonic_pc(2)  # D, transpose = +2, tonic on 1
-        ctl.set_transpose(0)  # manual transpose back to 0 -> tonic moves to 2
-        snap = ctl.overlay_snapshot()
-        self.assertEqual(snap.scale_tonic_pc, 2)
-        self.assertEqual(snap.transpose, 0)
-        self.assertEqual(key_labels(snap)[VK_1][1], "C2")
-        self.assertEqual(scale_overlay_fills(snap)[VK_2], OVERLAY_TONIC)
-
-        ctl.nudge_transpose(-2)
-        snap2 = ctl.overlay_snapshot()
-        self.assertEqual(snap2.scale_tonic_pc, 2)
-        self.assertEqual(snap2.transpose, -2)
-
-    def test_locked_tonic_respects_transpose_clamp(self) -> None:
-        ctl = _make_controller(
-            root_note=46,
-            scale_light={"enabled": True, "mode": "ionian", "tonic": "C", "lock_tonic_position": True},
-        )
-        ctl.set_transpose(24)
-        ctl.set_scale_tonic_pc(2)  # +2 would exceed +24, so clamped delta = 0
-        snap = ctl.overlay_snapshot()
-        self.assertEqual(snap.transpose, 24)
-        self.assertEqual(snap.scale_tonic_pc, 0)
-
-    def test_lock_tonic_position_persists_to_config(self) -> None:
+    def test_transpose_persists_both_transpose_and_tonic(self) -> None:
         cfg: dict = {"scale_light": {"enabled": True, "mode": "ionian", "tonic": "C"}}
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "config.json"
             ctl = _make_controller(root_note=46, scale_light=cfg["scale_light"])
             ctl.bind_config_storage(cfg, path)
-            ctl.set_lock_tonic_position(True)
+            ctl.set_transpose(2)
             loaded = json.loads(path.read_text(encoding="utf-8"))
-            self.assertTrue(loaded["scale_light"]["lock_tonic_position"])
+            self.assertEqual(loaded["transpose"], 2)
+            self.assertEqual(loaded["scale_light"]["tonic"], "D")
 
 
 if __name__ == "__main__":
