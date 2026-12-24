@@ -70,28 +70,42 @@ The app window draws a US ANSI compact keyboard. Each key shows its physical nam
 
 `enabled` is the initial visibility. If `overlay` is missing, or a field is missing, that field is off. `always_on_top` keeps the map above the DAW. The window does not take keyboard focus.
 
-**Scale / RGB (R85 HE):** use the map window **Scale**, **Tonic**, and **RGB** for in-scale highlights; see [docs/scale_rgb.md](docs/scale_rgb.md).
+**Scale / RGB (R85 HE):** use the map window **Scale**, **Tonic**, and **RGB** for in-scale highlights (plus **Transpose** to shift pitch in place without moving the tonic's physical key position); see [docs/scale_rgb.md](docs/scale_rgb.md). By default, RGB updates automatically on scale/remap changes; you can switch to a manual **Update KB RGB** button in **Settings… → Hall-Effect Keyboard**.
 
-## Settings & Strike Calibration
+## MPE, Chord Slide, Legato Glide & Freeze CC
 
-Click **Settings…** on the main map window to configure the controller without editing any files (changes save automatically):
+Enable **MPE (channels 2–16)** in **Settings… → MIDI** to assign each held note its own MIDI channel (`2–16`, with channel `1` as master) for per-key aftertouch and wide pitch bends (`mpe_pb_range`, default `48` semitones).
 
-- **MIDI:** Pick the loopMIDI **Port** (applies after restart), set **Chord ch** / **Lead ch**, toggle **Dual ch** (split number+Q vs letter rows onto two channels), and toggle **Space on both**.
-- **Window:** Toggle **Map always on top** and **Start armed on launch**.
-- **Expression:** Toggle **Aftertouch** and set **AT deadzone**, or toggle **Space half-pedal (hall)** and **Invert space pedal**.
-- **Layout & Navigation keys:** Adjust **Top oct** / **Low oct** offsets, and assign **Delete**, **PgUp**, and **PgDn** actions (`off`, `expression`, `cc`, `bend up`, `bend down`) and CC numbers.
+> **DAW setup (Ableton Live, etc.):** Enable **MPE** on this MIDI input port in your DAW's MIDI Preferences *and* on your MPE-capable instrument/plugin for MPE, Chord Slide, and Legato Glide to work properly.
+
+- **MPE Chord Slide (`chord_slide` remap key):** Smoothly pitch-bends every note of a held or sustained chord into newly pressed target notes over **Chord slide (ms)** (with optional **Chord slide smoothing (ms)**). Supports legato chord transitions without releasing the first chord first, and sustains gliding voices when Space sustain is held.
+- **Legato Glide (`legato_glide` remap key):** Hold the Legato Glide key to automatically bend released notes into newly played notes over **Chord slide (ms)** without lifting the glide key between transitions.
+  - **Legato glide overlap grace (ms):** Waits briefly before spawning a second voice so slight key overlap glides instead of playing polyphonically.
+  - **Finish legato glide on early key release:** When checked (default), a glide already in progress finishes reaching its target even if you release the target key early.
+- **Freeze CC (`freeze_cc` remap key):** Press while holding continuous CC keys to lock their current CC values, then release the CC keys. After **Freeze CC grace (ms)**, pressing a frozen CC key back down within **Freeze CC pickup tolerance (MIDI units)** of its locked level smoothly unfreezes and resumes live control.
+
+## Settings, Remap Keys & Strike Calibration
+
+Click **Settings…** on the main map window to configure the controller without editing any files (changes save automatically; every section has a **Reset** button):
+
+- **MIDI:** Pick the loopMIDI **Port** (applies after restart), set **Low rows channel** / **High rows channel**, toggle **Dual channel** (split low vs. high rows onto two channels), toggle **Space sustains both rows (off = low rows only)**, and toggle **MPE (channels 2–16)**.
+- **Window:** Toggle **Always on top**, **Start armed**, and **Display sharps as flats**.
+- **Expression:** Configure **Chord slide (milliseconds)**, **Legato glide overlap grace (milliseconds)**, **Finish legato glide on early key release**, **Freeze CC grace (milliseconds)**, and **Freeze CC pickup tolerance (MIDI units)**.
+- **Non-Hall-Effect Velocity:** Choose **Mode** (`humanize` or `fixed`), **Baseline**, **Spread**, and **Correlation** when no Hall-Effect keyboard is active.
+- **Hall-Effect Keyboard:** Toggle **Hall-Effect keyboard enabled** and **Manual Update KB RGB button (disable auto-flash)**, configure **Aftertouch** / **Channel Aftertouch** / **Aftertouch deadzone** / **Start %** / **End %**, **Continuous deadzone**, **Chord slide smoothing (milliseconds)**, **Space continuous sustain**, and **Invert Space**. (Greyed out automatically when no Hall-Effect keyboard is connected.)
+- **Layout:** Adjust **Top rows octave** and **Bottom rows octave** offsets independently (`-36` to `+48` semitones).
+- **Remap keys tab:** Click any key on the map (or open **Settings… → Remap keys**) to assign actions (`pitch`, `octave_shift`, `sustain`, `cc`, `pitch_bend`, `chord_slide`, `legato_glide`, `freeze_cc`, `velocity_set`, `velocity_delta`, or `off`), choose CC curves (including whammy-style nonlinear curves) or binary vs. continuous pitch bend, and save/load **Presets**. CC, Freeze CC, and Slide/Glide keys are color-coded in both the overlay and HE keyboard RGB.
 
 ### Calibrating Hall-effect strike velocity
 
-When a Hall-effect keyboard is active, **Settings… → Strike velocity** lets you tune **Actuation raw**, **Stroke max ms**, and build a custom velocity response curve:
+When a Hall-effect keyboard is active, **Settings… → Hall-Effect Keyboard** includes **Actuation raw**, **Stroke max (milliseconds)**, **Use strike calibration**, **Reset velocity calibration**, and an interactive velocity curve editor:
 
-1. Set **Vel soft** and **hard** to your desired MIDI velocity range (e.g. `15` to `127`).
-2. **Quantile sweep (recommended):** Choose **Knots** (`5`–`15`, default `7`), click **Sweep start**, play **15+ notes** freely from your softest to hardest touch, then click **Finish sweep**. This fits a monotone quantile curve (`p2`–`p98`) to your playing distribution while ignoring single extreme outliers.
-3. **Lighter / Stronger:** Click **Lighter** to raise mid-range velocities (easier to play loud) or **Stronger** to lower them (requires harder strikes).
-4. **Repeat clusters (optional):** If a dynamic level feels inconsistent, click **Cluster start**, strike **3+ notes** at that same intended dynamic, and click **Finish cluster**. Repeat for as many levels as needed—the curve automatically flattens where strike-to-strike spread is noisy and expands where control is reliable. Use **Clear clusters** to revert to the base sweep.
+1. Set **Soft MIDI** and **Hard MIDI** to your desired output velocity range (e.g. `1` to `127`).
+2. **Quantile sweep (recommended):** Choose **Bins** (`3`–`15`, default `12`), click **Start sweep**, play **15+ single notes** on a regular key starting as softly as you can reliably actuate and ramping smoothly through medium hits up to your hardest comfortable hit (covering the full range evenly), then click **Finish sweep**. This fits a monotone quantile curve (`p2`–`p98`) while ignoring single extreme outliers.
+3. **Softer / Harder:** Click **Softer -10** / **-5** or **Harder +5** / **+10** to nudge mid-range velocities up or down.
+4. **Repeat clusters (optional):** If a dynamic level feels inconsistent, click **Start cluster**, strike **3+ notes** at that same intended dynamic, and click **Finish cluster**. Repeat for as many levels as needed—the curve automatically flattens where strike-to-strike spread is noisy and expands where control is reliable. Use **Clear clusters** to revert to the base sweep.
 5. **Manual curve editor:** On the histogram/curve graph, **drag** any knot handle to adjust its velocity (and signal position for interior knots), **double-click** empty space to add a knot, or **right-click** an interior knot to delete it.
-6. **Quick 2-point fallback:** Click **Cap soft** (play one soft note) and **Cap hard** (play one hard note) for a simple linear map.
-7. Ensure **Calibrate** is checked to use your curve (unchecking falls back to the default speed curve).
+6. Ensure **Use strike calibration** is checked to use your curve (unchecking falls back to the default speed curve).
 
 ## Keymaps
 
@@ -206,6 +220,6 @@ Most users should use **Settings…** instead of editing `config.json`. Only the
 | `scale_fun_keys` / `arm_chord_vk` | Toggle Esc–F12 scale-degree mode (`true` by default on `extended_janko`), or change the **Ctrl+Shift+** arm/disarm key (default `"a"`). |
 | `velocity.*` | Non-HE velocity mode (`"humanize"` / `"fixed"`), `left_alt` / `right_alt` deltas, `presets` (F7–F12), and humanize `mean` / `sd` / `correlation`. |
 | `hall_effect.enabled` / `board_id` / `vid` / `pid` / `release_raw` / `release_confirm_ms` / `raw_note_on` / `log` | Enable/identify an Attack Shark R85 HE (or compatible RY5088) board, tune note-off hysteresis, or log raw travel. |
+| `key_remaps` / `mpe_pb_range` | Per-key remap overrides (editable in **Settings… → Remap keys**) and MPE pitch-bend range in semitones (default `48`). |
 | `mouse_cc_y` / `mouse_pitch_bend` / `mouse_wheel_*` / `mouse_xbutton_*` | Enable mouse-motion CC/pitch bend, configure scroll-wheel pitch/CC, or swap side-button row sustain (`4` vs `5`). |
-| `del_cc.*` / `pgup_pitch.*` / `pgdn_pitch.*` / `lctrl_cc.*` / `arrow_cc.*` / `f11_cc` / `f12_cc` | Fine deadzones, MIDI channels, and arrow-CC ramp rates (`arrow_cc.rate`, `depth_exponent`, `depth_ratio`). |
 | `debug` | Set `true` to log every key down/up event (useful for diagnosing keyboard matrix ghosting; leave `false` while playing). |
