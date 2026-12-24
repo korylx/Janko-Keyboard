@@ -118,7 +118,7 @@ LShift  z  x  c  v  b  n  m  ,  .  /  RShift             C#4 D#4 F4  G4  A4  B4 
 
 ### 3–4 key chords and ghosting
 
-The app sends a note-on as soon as Windows reports a keydown. If a third or fourth note only sounds when you *release* fingers, that is hardware **keyboard matrix ghosting** (2-key or partial 3-key rollover), not a MIDI delay. Confirm by disarming/quitting, opening Notepad, holding `1` + `w`, and pressing `r` — if `r` does not appear until you lift a key, the keyboard hardware cannot report that combo.
+The app sends a note-on as soon as Windows reports a keydown. If a third or fourth note only sounds when you *release* fingers, that is hardware **keyboard matrix ghosting** (2-key or partial 3-key rollover), not a MIDI delay. Switching to an **N-key rollover (NKRO) keyboard** will fix this. Confirm by disarming/quitting, opening Notepad, holding `1` + `w`, and pressing `r` — if `r` does not appear until you lift a key, the keyboard hardware cannot report that combo.
 
 ### Quit
 
