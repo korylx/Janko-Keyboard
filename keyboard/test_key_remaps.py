@@ -58,15 +58,13 @@ class KeyRemapsTests(unittest.TestCase):
         self.assertEqual(remap_short_label(r_pb), "bend \u2193")
         self.assertEqual(parse_key_remap(key_remap_to_dict(r_pb)), r_pb)
 
-    def test_config_round_trip_and_protected_vk(self) -> None:
-        self.assertTrue(is_protected_vk(VK_SCROLL))
+    def test_config_round_trip(self) -> None:
+        self.assertFalse(is_protected_vk(VK_SCROLL))
         raw = {
-            str(VK_SCROLL): {"action": "off"},
             "0x46": {"action": "cc", "cc": 11},
             "71": {"action": "octave_shift", "semitones": 24, "target_rows": "both"},
         }
         parsed = parse_key_remaps_config(raw)
-        self.assertNotIn(VK_SCROLL, parsed)
         self.assertIn(0x46, parsed)
         self.assertIn(71, parsed)
         serialized = key_remaps_to_config(parsed)

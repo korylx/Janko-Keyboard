@@ -18,7 +18,7 @@ VK_RSHIFT = 0xA1
 VK_LCONTROL = 0xA2
 VK_LMENU = 0xA4
 VK_RMENU = 0xA5
-PROTECTED_VKS: frozenset[int] = frozenset({VK_SCROLL})
+PROTECTED_VKS: frozenset[int] = frozenset()
 
 
 def default_key_remaps() -> dict[int, "KeyRemap"]:

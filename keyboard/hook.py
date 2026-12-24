@@ -404,6 +404,7 @@ class KeyboardController:
         self._swallow_lalt = False
         self._swallow_ralt = False
         self._swallow_arm_vk_up = False
+        self._swallow_overlay_vk_up = False
         self._arm_chord_vk = parse_arm_chord_vk(arm_chord_vk)
         self._held_notes: dict[tuple[int, int], int] = {}  # (device, vk) -> sounding midi
         self._space = False
@@ -2828,6 +2829,7 @@ class KeyboardController:
         self._rctrl = False
         self._left_arrow = False
         self._swallow_arm_vk_up = False
+        self._swallow_overlay_vk_up = False
         self._overlay_down.clear()
 
     @staticmethod
@@ -3053,6 +3055,24 @@ class KeyboardController:
         if self.enabled and vk in self.offsets:
             return self._handle_mapped_note(vk, False, device)
         return False
+
+    def _handle_overlay_chord_key(
+        self, vk: int, _flags: int, is_up: bool, _device: int
+    ) -> bool | None:
+        """Show/hide overlay map on Ctrl+Shift+M. None if not handled."""
+        if vk != 0x4D:  # VK_M
+            return None
+        if is_up:
+            if self._swallow_overlay_vk_up:
+                self._swallow_overlay_vk_up = False
+                return True
+            return None
+        if self._toggle_chord_modifiers_down():
+            if not self._swallow_overlay_vk_up:
+                self.overlay_visible = not self.overlay_visible
+            self._swallow_overlay_vk_up = True
+            return True
+        return None
 
     def _is_left_ctrl(self, vk: int, flags: int) -> bool:
         return self._is_modifier_side(
@@ -3690,16 +3710,14 @@ class KeyboardController:
             self._swallow_ralt = False
 
     def _handle_key(self, vk: int, flags: int, is_up: bool, device: int = 0) -> bool:
-        scroll_was_down = VK_SCROLL in self._overlay_down
         self._sync_overlay_down(vk, flags, is_up)
-        if vk == VK_SCROLL:
-            if not is_up and not scroll_was_down:
-                self.overlay_visible = not self.overlay_visible
-            return True
         self._track_toggle_modifiers(vk, flags, is_up)
         arm = self._handle_arm_chord_key(vk, flags, is_up, device)
         if arm is not None:
             return arm
+        ov = self._handle_overlay_chord_key(vk, flags, is_up, device)
+        if ov is not None:
+            return ov
         if not self.enabled:
             return False
         remap_vk = canonical_modifier_vk(vk, flags) if vk in (VK_SHIFT, VK_CONTROL, VK_MENU) else vk

@@ -106,7 +106,7 @@ def log_startup_banner(
             f"  Dual channel  number+Q → ch {midi.channel + 1}, "
             f"A–Z letters → ch {channel_high_rows + 1} (not Tab/Caps/Shift notes)"
         )
-    emit("  Scroll Lock   Show / hide keyboard map")
+    emit("  Ctrl+Shift+M  Show / hide keyboard map")
     emit("  Close window  Quit application")
     emit("")
 

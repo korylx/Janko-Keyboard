@@ -9,7 +9,7 @@ Turns a US QWERTY keyboard into an expressive Janko MIDI controller. MIDI is sen
 1. Install [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html) and create a port named **`loopMIDI Port`** (or pick your port in **Settings… → MIDI → Port** and restart).
 2. Download and run **`LinearQwertyMidi-setup.exe`** from the latest GitHub Release, then launch **Linear QWERTY MIDI** from the Start Menu or desktop shortcut.
 3. In your DAW, set the MIDI input to that loopMIDI port.
-4. Press **`Ctrl+Shift+A`** at any time to arm/disarm (starts armed), and **`Scroll Lock`** to show/hide the live keyboard map.
+4. Press **`Ctrl+Shift+A`** at any time to arm/disarm (starts armed), and **`Ctrl+Shift+M`** to show/hide the live keyboard map.
 
 Do not build or run from a git clone unless you are developing — releases are the supported install path.
 
@@ -20,7 +20,7 @@ A **Hall-Effect (HE) keyboard** uses magnetic sensors under each key instead of 
 This app supports **both** standard keyboards and Hall-Effect keyboards automatically:
 
 - **Standard keyboard (Non-Hall-Effect):** Keys act as fast, responsive triggers using configurable **Non-Hall-Effect Velocity** (`humanize` or `fixed`) plus velocity preset/delta keys, binary sustain, and timed pitch-bend/slide/glide transitions.
-- **Compatible Hall-Effect keyboard (e.g., Attack Shark R85 HE / RY5088):** Unlocks real **strike-speed velocity**, **per-key or channel Aftertouch** from finger pressure, **continuous Pitch Bend, CC, and Sustain** from key travel, and **per-key RGB scale lighting** directly on your keyboard's LEDs.
+- **Compatible Hall-Effect keyboard (Attack Shark R85 HE):** Unlocks real **strike-speed velocity**, **per-key or channel Aftertouch** from finger pressure, **continuous Pitch Bend, CC, and Sustain** from key travel, and **per-key RGB scale lighting** directly on your keyboard's LEDs. *(Currently only tested on the **Attack Shark R85 HE** — send me a message if you have another Hall-Effect keyboard you want to use it with.)*
 
 <details>
 <summary><strong>Standard Keyboard (Non-Hall-Effect) Path</strong></summary>
@@ -32,11 +32,12 @@ This app supports **both** standard keyboards and Hall-Effect keyboards automati
 </details>
 
 <details>
-<summary><strong>Hall-Effect Keyboard Path (e.g., Attack Shark R85 HE)</strong></summary>
+<summary><strong>Hall-Effect Keyboard Path (Attack Shark R85 HE)</strong></summary>
 
-1. Validate with [HallJoy](https://github.com/PashOK7/HallJoy): Input Overlay should show **independent** travel on several keys at once.
-2. Close Attack Shark **web-driver** tabs or **sharkfin** before starting this app (they can block analog HID).
-3. Launch the app and check **Settings… → Hall-Effect Keyboard** to confirm it shows **"Hall-Effect keyboard connected and active."**
+> **Supported hardware:** Currently only tested on the **Attack Shark R85 HE**. Send me a message if you have a different Hall-Effect keyboard you want to use it with!
+
+1. Close Attack Shark **web-driver** tabs or **sharkfin** before starting this app (they can block analog HID).
+2. Launch the app and check **Settings… → Hall-Effect Keyboard** to confirm it shows **"Hall-Effect keyboard connected and active."**
 
 ### Calibrating strike velocity
 
@@ -60,7 +61,7 @@ In **Settings… → Hall-Effect Keyboard**, you can tune **Actuation raw**, **S
 ## Functions
 
 - **Arm / Disarm (`Ctrl+Shift+A`):** Toggles the controller ON or OFF without quitting. Disarming or quitting releases sustain and panics all notes.
-- **Live Keyboard Map (`Scroll Lock`):** Shows/hides the non-focus-stealing map window displaying live note pitches and remapped actions.
+- **Live Keyboard Map (`Ctrl+Shift+M`):** Shows/hides the non-focus-stealing map window displaying live note pitches and remapped actions.
 - **Note Playback:** Extended whole-tone Janko layout (`1` = C3 at transpose 0; right = +2 semitones, adjacent rows = +1 semitone).
 - **Sustain:** **Space** sends MIDI CC 64 (on/off or continuous half-pedal on HE keyboards).
 - **Octave & Transpose:** Independent top/bottom row octave offsets in **Settings… → Layout** (or octave-shift keys), plus in-place **Transpose** on the map window (keeps the tonic's physical key position fixed).
