@@ -27,6 +27,7 @@ from qt_theme import (
     KEY_BG,
     KEY_EDGE,
     STATUS_FG,
+    move_window_on_screen,
     set_dark_title_bar,
     set_no_activate,
 )
@@ -269,10 +270,16 @@ class AppWindow:
         except Exception:
             pass
         root.resize(gw, gh)
-        if gx is not None and gy is not None:
-            root.move(gx, gy)
+        move_window_on_screen(root, gx, gy)
         root.setMinimumSize(720, 380)
-        flags = root.windowFlags() | Qt.WindowType.WindowDoesNotAcceptFocus
+        flags = (
+            Qt.WindowType.Window
+            | Qt.WindowType.WindowTitleHint
+            | Qt.WindowType.WindowSystemMenuHint
+            | Qt.WindowType.WindowMinimizeButtonHint
+            | Qt.WindowType.WindowCloseButtonHint
+            | Qt.WindowType.WindowDoesNotAcceptFocus
+        )
         if self._always_on_top:
             flags |= Qt.WindowType.WindowStaysOnTopHint
         root.setWindowFlags(flags)

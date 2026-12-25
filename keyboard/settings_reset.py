@@ -12,7 +12,7 @@ SETTINGS_DEFAULTS: dict[str, dict[str, Any]] = {
     },
     "Window": {"always_on_top": True, "start_armed": True, "sharps_as_flats": True},
     "Expression": {
-        "aftertouch": True, "channel_at": False, "deadzone": 0.4, "at_start_pct": 0, "at_end_pct": 0,
+        "aftertouch": True, "channel_at": False, "deadzone": 0.4, "at_start_pct": 20, "at_end_pct": 100,
         "chord_slide_ms": 100, "chord_slide_smooth_ms": 0, "legato_glide_grace_ms": 200,
         "legato_glide_finish_on_release": True,
         "freeze_cc_grace_ms": 300, "freeze_cc_pickup_tolerance": 10,
@@ -105,3 +105,29 @@ def apply_settings_reset(controller: Any, panel: str | None = None) -> tuple[str
             controller.set_strike_calibration_knots(d["knots"])
             controller.set_strike_calibration_enabled(d["cal_enabled"])
     return names
+
+
+def apply_first_launch_defaults(
+    controller: Any, *, hall_hardware_ready: bool
+) -> None:
+    """Apply default settings on first launch, choosing HE Expressive or Non-HE preset."""
+    apply_settings_reset(controller)
+    if hall_hardware_ready:
+        controller.set_mpe_enabled(True)
+        try:
+            from remap_presets import (
+                BUILTIN_PRESET_HE,
+                builtin_presets,
+                load_remap_preset,
+            )
+
+            try:
+                remaps = load_remap_preset("Hall-Effect Expressive")
+            except Exception:
+                remaps = builtin_presets()[BUILTIN_PRESET_HE]
+            controller.set_key_remaps(remaps)
+        except Exception:
+            pass
+    else:
+        controller.set_mpe_enabled(False)
+        controller.reset_default_key_remaps()

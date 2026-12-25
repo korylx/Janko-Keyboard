@@ -379,6 +379,15 @@ class MidiRuntime:
         self.controller = controller
         self._cfg = cfg
         controller.bind_config_storage(cfg, resolve_config_path())
+        if not bool(cfg.get("first_run_initialized", True)):
+            from settings_reset import apply_first_launch_defaults
+
+            apply_first_launch_defaults(
+                controller,
+                hall_hardware_ready=bool(hall_reader is not None),
+            )
+            cfg["first_run_initialized"] = True
+            controller._persist_config()
 
         from scale_light_worker import ScaleLightWorker, scale_light_from_config
 

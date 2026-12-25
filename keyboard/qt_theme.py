@@ -214,8 +214,42 @@ def set_no_activate(widget: Any) -> None:
         hwnd = int(widget.winId())
         u32 = ctypes.windll.user32
         GWL_EXSTYLE = -20
+        WS_EX_TOOLWINDOW = 0x00000080
+        WS_EX_APPWINDOW = 0x00040000
         WS_EX_NOACTIVATE = 0x08000000
         style = u32.GetWindowLongW(hwnd, GWL_EXSTYLE)
-        u32.SetWindowLongW(hwnd, GWL_EXSTYLE, style | WS_EX_NOACTIVATE)
+        u32.SetWindowLongW(
+            hwnd,
+            GWL_EXSTYLE,
+            (style & ~WS_EX_TOOLWINDOW) | WS_EX_APPWINDOW | WS_EX_NOACTIVATE,
+        )
     except Exception:
         pass
+
+
+def move_window_on_screen(widget: Any, x: int | None, y: int | None) -> None:
+    """Move widget to (x, y) only if its titlebar intersects a connected screen."""
+    if x is None or y is None:
+        return
+    try:
+        from PySide6.QtCore import QRect
+        from PySide6.QtGui import QGuiApplication
+
+        screens = QGuiApplication.screens()
+        if not screens:
+            widget.move(x, y)
+            return
+        title_rect = QRect(int(x), int(y), max(120, int(widget.width())), 48)
+        for scr in screens:
+            if scr.availableGeometry().intersects(title_rect):
+                widget.move(int(x), int(y))
+                return
+        primary = QGuiApplication.primaryScreen()
+        if primary is not None:
+            avail = primary.availableGeometry()
+            widget.move(avail.x() + 80, avail.y() + 80)
+    except Exception:
+        try:
+            widget.move(int(x), int(y))
+        except Exception:
+            pass

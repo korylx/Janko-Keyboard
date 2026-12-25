@@ -21,6 +21,7 @@ a = Analysis(
     binaries=[],
     datas=[
         (str(_keyboard / "config.json"), "."),
+        (str(_keyboard / "remap_presets"), "remap_presets"),
         (str(_keyboard / "checkmark.svg"), "."),
         (str(_keyboard / "arrow_up.svg"), "."),
         (str(_keyboard / "arrow_down.svg"), "."),

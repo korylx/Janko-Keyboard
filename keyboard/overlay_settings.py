@@ -16,6 +16,7 @@ from qt_theme import (
     MUTED_FG,
     STATUS_FG,
     WARN_FG,
+    move_window_on_screen,
     set_dark_title_bar,
 )
 from settings_reset import apply_settings_reset
@@ -400,8 +401,7 @@ class SettingsWindow:
         except Exception:
             pass
         win.resize(sw, sh)
-        if sx is not None and sy is not None:
-            win.move(sx, sy)
+        move_window_on_screen(win, sx, sy)
         win.setMinimumSize(720, 480)
         self._win = win
         self._armed_last = None

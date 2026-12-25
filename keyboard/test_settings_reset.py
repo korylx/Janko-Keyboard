@@ -6,7 +6,11 @@ import json
 import unittest
 from pathlib import Path
 
-from settings_reset import SETTINGS_DEFAULTS, apply_settings_reset
+from settings_reset import (
+    SETTINGS_DEFAULTS,
+    apply_first_launch_defaults,
+    apply_settings_reset,
+)
 
 
 class FakeController:
@@ -49,6 +53,8 @@ class SettingsResetTests(unittest.TestCase):
             apply_settings_reset(FakeController(), "Missing")
 
     def test_defaults_structure_is_valid(self) -> None:
+        self.assertEqual(SETTINGS_DEFAULTS["Expression"]["at_start_pct"], 20)
+        self.assertEqual(SETTINGS_DEFAULTS["Expression"]["at_end_pct"], 100)
         sv = SETTINGS_DEFAULTS["Strike velocity"]
         self.assertGreater(sv["actuation_raw"], 0)
         self.assertGreater(sv["stroke_max_ms"], 0)
@@ -57,6 +63,25 @@ class SettingsResetTests(unittest.TestCase):
         midis = [m for _s, m in sv["knots"]]
         self.assertEqual(signals, sorted(signals))
         self.assertEqual(midis, sorted(midis))
+
+    def test_first_launch_defaults_selects_preset_by_hardware(self) -> None:
+        he_ctl = FakeController()
+        apply_first_launch_defaults(he_ctl, hall_hardware_ready=True)
+        self.assertEqual(
+            [c for c in he_ctl.calls if c[0] == "set_mpe_enabled"][-1],
+            ("set_mpe_enabled", True),
+        )
+        self.assertTrue(any(c[0] == "set_key_remaps" for c in he_ctl.calls))
+
+        std_ctl = FakeController()
+        apply_first_launch_defaults(std_ctl, hall_hardware_ready=False)
+        self.assertEqual(
+            [c for c in std_ctl.calls if c[0] == "set_mpe_enabled"][-1],
+            ("set_mpe_enabled", False),
+        )
+        self.assertGreaterEqual(
+            sum(1 for c in std_ctl.calls if c[0] == "reset_default_key_remaps"), 1
+        )
 
 
 if __name__ == "__main__":
