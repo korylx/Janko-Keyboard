@@ -20,8 +20,7 @@ SolidCompression=yes
 ArchitecturesInstallIn64BitMode=x64
 
 [Files]
-Source: "..\dist\LinearQwertyMidi\*"; DestDir: "{app}"; Excludes: "config.json"; Flags: ignoreversion recursesubdirs
-Source: "..\dist\LinearQwertyMidi\config.json"; DestDir: "{app}"; Flags: onlyifdoesntexist
+Source: "..\dist\LinearQwertyMidi\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

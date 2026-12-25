@@ -9,14 +9,7 @@ from pathlib import Path
 
 def _crash_log_path() -> Path:
     if getattr(sys, "frozen", False):
-        import os
-
-        d = Path(os.environ.get("APPDATA") or str(Path.home())) / "LinearQwertyMidi"
-        try:
-            d.mkdir(parents=True, exist_ok=True)
-            return d / "LinearQwertyMidi-crash.log"
-        except OSError:
-            return Path(sys.executable).resolve().parent / "LinearQwertyMidi-crash.log"
+        return Path(sys.executable).resolve().parent / "LinearQwertyMidi-crash.log"
     return Path.cwd() / "LinearQwertyMidi-crash.log"
 
 

@@ -13,7 +13,7 @@ SETTINGS_DEFAULTS: dict[str, dict[str, Any]] = {
     "Window": {"always_on_top": False, "start_armed": True, "sharps_as_flats": True},
     "Expression": {
         "aftertouch": True, "channel_at": False, "deadzone": 0.4, "at_start_pct": 20, "at_end_pct": 100,
-        "chord_slide_ms": 100, "chord_slide_smooth_ms": 0, "legato_glide_grace_ms": 200,
+        "chord_slide_ms": 100, "chord_slide_smooth_ms": 30, "legato_glide_grace_ms": 200,
         "legato_glide_finish_on_release": True,
         "freeze_cc_grace_ms": 300, "freeze_cc_pickup_tolerance": 10,
         "continuous_deadzone": 0.1,

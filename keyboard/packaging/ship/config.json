@@ -11,7 +11,7 @@
   "dual_channel": true,
   "mpe": true,
   "chord_slide_ms": 100,
-  "chord_slide_smooth_ms": 0,
+  "chord_slide_smooth_ms": 30,
   "mpe_pb_range": 48,
   "channel_high_rows": 1,
   "space_sustain_both": true,
