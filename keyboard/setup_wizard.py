@@ -36,14 +36,21 @@ def ensure_midi_port_or_prompt(cfg: dict[str, Any], config_path: Path) -> bool:
     from midi_out import find_device_id, list_outputs
 
     want_port = str(cfg.get("port", "loopMIDI Port")).strip() or "loopMIDI Port"
-    if "microsoft" not in want_port.lower():
-        try:
-            find_device_id(want_port)
-            return True
-        except RuntimeError:
-            pass
-    else:
+    if "microsoft" in want_port.lower():
         want_port = "loopMIDI Port"
+    try:
+        find_device_id(want_port)
+        if cfg.get("port") != want_port:
+            cfg["port"] = want_port
+            try:
+                config_path.write_text(
+                    json.dumps(cfg, indent=2) + "\n", encoding="utf-8"
+                )
+            except OSError:
+                pass
+        return True
+    except RuntimeError:
+        pass
 
     from PySide6.QtCore import Qt, QUrl
     from PySide6.QtGui import QDesktopServices, QPixmap

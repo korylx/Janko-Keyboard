@@ -1,6 +1,6 @@
 {
   "first_run_initialized": true,
-  "port": "Microsoft GS Wavetable Synth",
+  "port": "loopMIDI Port",
   "root_note": 46,
   "bottom_rows_semitones": 2,
   "layout": "extended_janko",
@@ -154,7 +154,7 @@
   },
   "overlay": {
     "enabled": true,
-    "always_on_top": true,
+    "always_on_top": false,
     "sharps_as_flats": true,
     "high_row_octave_offset": 0,
     "lower_row_octave_offset": 0,
@@ -162,10 +162,10 @@
     "settings_y": 349,
     "settings_width": 920,
     "settings_height": 680,
-    "x": 94,
-    "y": 318,
+    "x": 254,
+    "y": 235,
     "width": 980,
-    "height": 491
+    "height": 513
   },
   "scale_light": {
     "enabled": true,

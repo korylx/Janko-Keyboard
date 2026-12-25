@@ -2,7 +2,7 @@
 ; Adjust Source paths if your repo layout differs.
 
 #define MyAppName "Linear QWERTY MIDI"
-#define MyAppVersion "1.5.1"
+#define MyAppVersion "1.5.2"
 #define MyAppPublisher "Linear QWERTY MIDI"
 #define MyAppExeName "LinearQwertyMidi.exe"
 

@@ -275,18 +275,8 @@ class AppWindow:
         root.resize(gw, gh)
         move_window_on_screen(root, gx, gy)
         root.setMinimumSize(720, 380)
-        flags = (
-            Qt.WindowType.Window
-            | Qt.WindowType.WindowTitleHint
-            | Qt.WindowType.WindowSystemMenuHint
-            | Qt.WindowType.WindowMinimizeButtonHint
-            | Qt.WindowType.WindowCloseButtonHint
-            | Qt.WindowType.WindowDoesNotAcceptFocus
-        )
         if self._always_on_top:
-            flags |= Qt.WindowType.WindowStaysOnTopHint
-        root.setWindowFlags(flags)
-        root.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+            root.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
 
         layout = QVBoxLayout(root)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -411,11 +401,9 @@ class AppWindow:
         def poll() -> None:
             snap: OverlaySnapshot = self._controller.overlay_snapshot()
             if snap.visible and not shown["v"]:
-                set_no_activate(root)
                 root.show()
                 if root.isMinimized():
                     root.showNormal()
-                set_no_activate(root)
                 set_dark_title_bar(root)
                 shown["v"] = True
             elif not snap.visible and shown["v"]:
@@ -447,15 +435,9 @@ class AppWindow:
                 want_topmost = bool(snap.settings_overlay_always_on_top)
                 if last_topmost[0] != want_topmost:
                     last_topmost[0] = want_topmost
-                    cur_flags = root.windowFlags()
-                    if want_topmost:
-                        root.setWindowFlags(cur_flags | Qt.WindowType.WindowStaysOnTopHint)
-                    else:
-                        root.setWindowFlags(cur_flags & ~Qt.WindowType.WindowStaysOnTopHint)
+                    root.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, want_topmost)
                     if shown["v"]:
-                        set_no_activate(root)
                         root.show()
-                        set_no_activate(root)
                         set_dark_title_bar(root)
             finally:
                 syncing["v"] = False
