@@ -349,6 +349,12 @@ class AppWindow:
                 show_setup_wizard(root, self._controller, first_launch=first_launch)
             except Exception as exc:
                 self._controller.on_status(f"Setup guide error: {exc}")
+                try:
+                    from PySide6.QtWidgets import QMessageBox
+
+                    QMessageBox.warning(root, "Setup Guide Error", str(exc))
+                except Exception:
+                    pass
 
         setup_btn = QPushButton("Setup…")
         setup_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -495,5 +501,5 @@ class AppWindow:
         disable_wheel_on_inputs(root)
         poll()
         if self._show_setup_on_launch:
-            QTimer.singleShot(80, lambda: open_setup_guide(first_launch=True))
+            QTimer.singleShot(150, lambda: open_setup_guide(first_launch=True))
         app.exec()

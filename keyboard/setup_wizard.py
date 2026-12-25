@@ -255,7 +255,7 @@ def show_setup_wizard(
         try:
             from midi_out import list_outputs
 
-            names = [n for _, n in list_outputs()]
+            names = [n for _, n in list_outputs() if "microsoft" not in n.lower()]
         except Exception:
             names = []
         p1_port_box.addItems(names)
@@ -403,5 +403,8 @@ def show_setup_wizard(
 
     finish_btn.clicked.connect(on_finish)
     sync_nav()
+    dlg.show()
+    dlg.raise_()
+    dlg.activateWindow()
     set_dark_title_bar(dlg)
     dlg.exec()

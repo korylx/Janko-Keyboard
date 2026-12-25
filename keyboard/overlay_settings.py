@@ -602,7 +602,7 @@ class SettingsWindow:
         try:
             from midi_out import list_outputs
 
-            port_box.addItems([name for _, name in list_outputs()])
+            port_box.addItems([name for _, name in list_outputs() if "microsoft" not in name.lower()])
         except Exception:
             pass
         port_box.setMinimumWidth(240)
