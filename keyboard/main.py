@@ -113,7 +113,8 @@ def _run_gui(cfg: dict, *, keep_console: bool = False, log_file: str = "") -> in
 
     if not keep_console:
         _detach_console_for_gui()
-    if not ensure_midi_port_or_prompt(cfg, resolve_config_path()):
+    ok, wizard_outcome = ensure_midi_port_or_prompt(cfg, resolve_config_path())
+    if not ok:
         return 0
     is_first_launch = not bool(cfg.get("first_run_initialized", True))
     emit, handle = _make_status_sink(echo_stdout=keep_console, log_file=log_file)
@@ -126,7 +127,9 @@ def _run_gui(cfg: dict, *, keep_console: bool = False, log_file: str = "") -> in
     )
     runtime.start()
     assert runtime.controller is not None
-    if is_first_launch:
+    if wizard_outcome == "disarmed":
+        runtime.controller.set_armed(False)
+    elif is_first_launch and wizard_outcome is None:
         runtime.controller.set_armed(False)
 
     def on_quit() -> None:
@@ -136,7 +139,7 @@ def _run_gui(cfg: dict, *, keep_console: bool = False, log_file: str = "") -> in
         runtime.controller,
         always_on_top=bool(overlay_cfg.get("always_on_top", False)),
         on_quit=on_quit,
-        show_setup_on_launch=is_first_launch,
+        show_setup_on_launch=bool(is_first_launch and wizard_outcome is None),
     )
     try:
         app.run()

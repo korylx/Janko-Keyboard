@@ -1,4 +1,4 @@
-"""Interactive setup wizard and missing-loopMIDI prompt (PySide6)."""
+"""Unified 3-step interactive setup guide and loopMIDI port check (PySide6)."""
 
 from __future__ import annotations
 
@@ -31,9 +31,22 @@ def _doc_image_path(filename: str) -> Path | None:
     return None
 
 
-def ensure_midi_port_or_prompt(cfg: dict[str, Any], config_path: Path) -> bool:
-    """Verify the configured MIDI output port exists; prompt interactively if missing."""
-    from midi_out import find_device_id, list_outputs
+def _available_virtual_ports() -> list[str]:
+    from midi_out import list_outputs
+
+    return [name for _, name in list_outputs() if "microsoft" not in name.lower()]
+
+
+def ensure_midi_port_or_prompt(
+    cfg: dict[str, Any], config_path: Path
+) -> tuple[bool, str | None]:
+    """Ensure a valid non-Microsoft MIDI port exists; run unified Setup Guide if missing.
+
+    Returns ``(ok_to_launch, wizard_outcome)`` where ``wizard_outcome`` is
+    ``None`` if the port already existed, or ``"arm"`` / ``"disarmed"`` if
+    the unified 3-step wizard already ran pre-launch.
+    """
+    from midi_out import find_device_id
 
     want_port = str(cfg.get("port", "loopMIDI Port")).strip() or "loopMIDI Port"
     if "microsoft" in want_port.lower():
@@ -48,150 +61,40 @@ def ensure_midi_port_or_prompt(cfg: dict[str, Any], config_path: Path) -> bool:
                 )
             except OSError:
                 pass
-        return True
+        return (True, None)
     except RuntimeError:
         pass
 
-    from PySide6.QtCore import Qt, QUrl
-    from PySide6.QtGui import QDesktopServices, QPixmap
-    from PySide6.QtWidgets import (
-        QApplication,
-        QComboBox,
-        QDialog,
-        QHBoxLayout,
-        QLabel,
-        QPushButton,
-        QVBoxLayout,
-    )
+    from PySide6.QtWidgets import QApplication
 
     app = QApplication.instance() or QApplication([])
     app.setStyleSheet(DARK_QSS)
-
-    dlg = QDialog()
-    dlg.setWindowTitle("Linear QWERTY MIDI — MIDI Port Setup")
-    dlg.setMinimumWidth(500)
-    lay = QVBoxLayout(dlg)
-    lay.setSpacing(10)
-
-    hdr = QLabel(f"MIDI port '{want_port}' was not found.")
-    hdr.setStyleSheet(f"color: {WARN_FG}; font-weight: bold; font-size: 10.5pt;")
-    lay.addWidget(hdr)
-
-    info = QLabel(
-        "1. Download and install loopMIDI.\n"
-        "2. Open loopMIDI and click '+' to create 'loopMIDI Port', then you can close loopMIDI with 'X' (it stays running in the system tray).\n"
-        "3. Click 'Re-check ports' below (if you just installed loopMIDI and it does not appear yet, close and relaunch this app)."
+    outcome = show_setup_wizard(
+        None,
+        None,
+        first_launch=True,
+        cfg=cfg,
+        config_path=config_path,
+        require_port=True,
     )
-    info.setWordWrap(True)
-    info.setStyleSheet(f"color: {STATUS_FG};")
-    lay.addWidget(info)
-
-    lm_img = _doc_image_path("loopmidi_create_port.png")
-    if lm_img is not None:
-        pix = QPixmap(str(lm_img))
-        if not pix.isNull():
-            lm_lbl = QLabel()
-            lm_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            lm_lbl.setPixmap(
-                pix.scaledToWidth(420, Qt.TransformationMode.SmoothTransformation)
-            )
-            lay.addWidget(lm_lbl)
-
-    dl_row = QHBoxLayout()
-    dl_btn = QPushButton("Download loopMIDI")
-    dl_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(LOOPMIDI_URL)))
-    dl_row.addWidget(dl_btn)
-    dl_row.addStretch(1)
-    lay.addLayout(dl_row)
-
-    port_row = QHBoxLayout()
-    port_row.addWidget(QLabel("Available MIDI ports:"))
-    port_box = QComboBox()
-    port_box.setMinimumWidth(220)
-    port_row.addWidget(port_box, stretch=1)
-    recheck_btn = QPushButton("Re-check ports")
-    port_row.addWidget(recheck_btn)
-    lay.addLayout(port_row)
-
-    status_lbl = QLabel("")
-    status_lbl.setWordWrap(True)
-    lay.addWidget(status_lbl)
-
-    btn_row = QHBoxLayout()
-    btn_row.addStretch(1)
-    quit_btn = QPushButton("Quit")
-    quit_btn.clicked.connect(dlg.reject)
-    btn_row.addWidget(quit_btn)
-
-    cont_btn = QPushButton("Continue")
-    cont_btn.setStyleSheet(f"color: {ARMED_FG}; font-weight: bold;")
-    btn_row.addWidget(cont_btn)
-    lay.addLayout(btn_row)
-
-    def refresh_ports() -> None:
-        port_box.clear()
-        try:
-            devices = list_outputs()
-        except Exception as exc:
-            status_lbl.setText(f"Could not list MIDI ports: {exc}")
-            status_lbl.setStyleSheet(f"color: {DISARMED_FG};")
-            cont_btn.setEnabled(False)
-            return
-        names = [name for _, name in devices if "microsoft" not in name.lower()]
-        port_box.addItems(names)
-        idx = next(
-            (i for i, n in enumerate(names) if n.lower() == want_port.lower()),
-            -1,
-        )
-        if idx >= 0:
-            port_box.setCurrentIndex(idx)
-            status_lbl.setText(f"Found '{names[idx]}' — ready to continue!")
-            status_lbl.setStyleSheet(f"color: {ARMED_FG}; font-weight: bold;")
-            cont_btn.setEnabled(True)
-        elif names:
-            port_box.setCurrentIndex(0)
-            status_lbl.setText(
-                f"'{want_port}' not found yet. You can create it in loopMIDI and click Re-check, or select one of the ports above."
-            )
-            status_lbl.setStyleSheet(f"color: {WARN_FG};")
-            cont_btn.setEnabled(True)
-        else:
-            status_lbl.setText(
-                "No virtual MIDI ports found yet (Microsoft GS Wavetable Synth cannot route to a DAW). "
-                "Install loopMIDI, click '+' to create 'loopMIDI Port', then click Re-check ports."
-            )
-            status_lbl.setStyleSheet(f"color: {DISARMED_FG};")
-            cont_btn.setEnabled(False)
-
-    recheck_btn.clicked.connect(refresh_ports)
-
-    def accept_port() -> None:
-        chosen = port_box.currentText().strip()
-        if not chosen:
-            return
-        if chosen != want_port:
-            cfg["port"] = chosen
-            try:
-                config_path.write_text(
-                    json.dumps(cfg, indent=2) + "\n", encoding="utf-8"
-                )
-            except OSError:
-                pass
-        dlg.accept()
-
-    cont_btn.clicked.connect(accept_port)
-    refresh_ports()
-    set_dark_title_bar(dlg)
-    return dlg.exec() == QDialog.DialogCode.Accepted
+    if outcome == "quit":
+        return (False, "quit")
+    return (True, outcome)
 
 
 def show_setup_wizard(
     parent: Any,
-    controller: Any,
+    controller: Any | None,
     *,
     first_launch: bool = False,
-) -> None:
-    """Open the 3-step interactive setup guide."""
+    cfg: dict[str, Any] | None = None,
+    config_path: Path | None = None,
+    require_port: bool = False,
+) -> str:
+    """Open the unified 3-step interactive setup guide.
+
+    Returns ``"arm"``, ``"disarmed"``, ``"done"``, or ``"quit"``.
+    """
     from PySide6.QtCore import Qt, QUrl
     from PySide6.QtGui import QDesktopServices, QPixmap
     from PySide6.QtWidgets import (
@@ -218,6 +121,8 @@ def show_setup_wizard(
     stack = QStackedWidget()
     lay.addWidget(stack)
 
+    port_ready = {"v": not require_port}
+
     # --- Step 1: loopMIDI & Port ---
     p1 = QWidget()
     p1_lay = QVBoxLayout(p1)
@@ -226,12 +131,24 @@ def show_setup_wizard(
     p1_title.setStyleSheet("font-weight: bold; font-size: 10.5pt;")
     p1_lay.addWidget(p1_title)
     p1_desc = QLabel(
-        "Linear QWERTY MIDI sends notes to your DAW through a virtual MIDI port.\n"
-        "Make sure loopMIDI is running with 'loopMIDI Port' created."
+        "1. Download and install loopMIDI.\n"
+        "2. Open loopMIDI and click '+' to create 'loopMIDI Port', then you can close loopMIDI with 'X' (it stays running in the system tray).\n"
+        "3. Click 'Re-check' below (if you just installed loopMIDI and it does not appear yet, close and relaunch this app)."
     )
     p1_desc.setWordWrap(True)
     p1_desc.setStyleSheet(f"color: {STATUS_FG};")
     p1_lay.addWidget(p1_desc)
+
+    lm_img = _doc_image_path("loopmidi_create_port.png")
+    if lm_img is not None:
+        pix = QPixmap(str(lm_img))
+        if not pix.isNull():
+            lm_lbl = QLabel()
+            lm_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            lm_lbl.setPixmap(
+                pix.scaledToWidth(420, Qt.TransformationMode.SmoothTransformation)
+            )
+            p1_lay.addWidget(lm_lbl)
 
     p1_port_row = QHBoxLayout()
     p1_port_row.addWidget(QLabel("Port:"))
@@ -249,34 +166,6 @@ def show_setup_wizard(
     p1_status.setWordWrap(True)
     p1_lay.addWidget(p1_status)
     p1_lay.addStretch(1)
-
-    def refresh_p1() -> None:
-        p1_port_box.clear()
-        try:
-            from midi_out import list_outputs
-
-            names = [n for _, n in list_outputs() if "microsoft" not in n.lower()]
-        except Exception:
-            names = []
-        p1_port_box.addItems(names)
-        snap = controller.overlay_snapshot()
-        cur = str(snap.settings_midi_port or "loopMIDI Port")
-        if cur in names:
-            p1_port_box.setCurrentText(cur)
-            p1_status.setText(f"Connected to '{cur}'.")
-            p1_status.setStyleSheet(f"color: {ARMED_FG}; font-weight: bold;")
-        else:
-            p1_status.setText(
-                f"'{cur}' not found. Create it in loopMIDI and click Re-check."
-            )
-            p1_status.setStyleSheet(f"color: {WARN_FG};")
-
-    p1_recheck.clicked.connect(refresh_p1)
-    p1_port_box.currentTextChanged.connect(
-        lambda t: controller.set_midi_port_name(t) if t else None
-    )
-    refresh_p1()
-    stack.addWidget(p1)
 
     # --- Step 2: DAW Settings ---
     p2 = QWidget()
@@ -309,7 +198,6 @@ def show_setup_wizard(
                 )
                 p2_lay.addWidget(img_lbl)
     p2_lay.addStretch(1)
-    stack.addWidget(p2)
 
     # --- Step 3: Controls & Arming ---
     p3 = QWidget()
@@ -319,8 +207,14 @@ def show_setup_wizard(
     p3_title.setStyleSheet("font-weight: bold; font-size: 10.5pt;")
     p3_lay.addWidget(p3_title)
 
-    snap_p3 = controller.overlay_snapshot()
-    if snap_p3.hall_hardware_ready:
+    he_ready = False
+    if controller is not None:
+        try:
+            he_ready = bool(controller.overlay_snapshot().hall_hardware_ready)
+        except Exception:
+            he_ready = False
+
+    if he_ready:
         preset_summary = (
             "Active preset (Hall-Effect Default):\n"
             "  • Left Arrow = MPE Chord Slide  |  Right Shift = Legato Glide\n"
@@ -330,11 +224,11 @@ def show_setup_wizard(
         slide_key, glide_key = "Left Arrow", "Right Shift"
     else:
         preset_summary = (
-            "Active preset (Non-Hall Effect default):\n"
-            "  • Left Arrow = Legato Glide  |  Right Shift = MPE Chord Slide\n"
-            "  • PgUp / PgDn = Pitch Bend (±2 st)  |  Left Ctrl / Left Alt = Top rows -1/-2 oct"
+            "Default presets:\n"
+            "  • Standard keyboards (Non-Hall Effect default): Left Arrow = Legato Glide, Right Shift = MPE Chord Slide\n"
+            "  • Hall-Effect keyboards (Hall-Effect Default): Left Arrow = MPE Chord Slide, Right Shift = Legato Glide"
         )
-        slide_key, glide_key = "Right Shift", "Left Arrow"
+        slide_key, glide_key = "Right Shift / Left Arrow", "Left Arrow / Right Shift"
 
     p3_desc = QLabel(
         "• Ctrl+Shift+A — Arm or disarm the controller (when disarmed, your keyboard types normally).\n"
@@ -342,8 +236,8 @@ def show_setup_wizard(
         "• Click any key on the map (or open App settings → Remap keys) to customize bindings.\n\n"
         f"{preset_summary}\n\n"
         "How to play Slide & Glide:\n"
-        f"  • MPE Chord Slide ({slide_key}): Hold a chord → hold {slide_key} → play the next chord → release {slide_key}.\n"
-        f"  • Legato Glide ({glide_key}): Hold {glide_key} → play a note → play the next note as you release the first → release {glide_key}.\n\n"
+        f"  • MPE Chord Slide ({slide_key}): Hold a chord → hold Slide → play the next chord → release Slide.\n"
+        f"  • Legato Glide ({glide_key}): Hold Glide → play a note → play the next note as you release the first → release Glide.\n\n"
         + (
             "The controller is currently DISARMED while you finish setup. Click 'Finish & Arm' when ready to play!"
             if first_launch
@@ -361,6 +255,9 @@ def show_setup_wizard(
     p3_note.setStyleSheet(f"color: {MUTED_FG}; font-style: italic;")
     p3_lay.addWidget(p3_note)
     p3_lay.addStretch(1)
+
+    stack.addWidget(p1)
+    stack.addWidget(p2)
     stack.addWidget(p3)
 
     # --- Navigation ---
@@ -371,20 +268,87 @@ def show_setup_wizard(
     finish_btn.setStyleSheet(f"color: {ARMED_FG}; font-weight: bold;")
     nav.addWidget(back_btn)
     nav.addStretch(1)
+    if require_port:
+        quit_btn = QPushButton("Quit")
+        nav.addWidget(quit_btn)
     if first_launch:
         stay_disarmed_btn = QPushButton("Finish (stay disarmed)")
-        stay_disarmed_btn.clicked.connect(dlg.reject)
         nav.addWidget(stay_disarmed_btn)
     nav.addWidget(next_btn)
     nav.addWidget(finish_btn)
     lay.addLayout(nav)
+
+    result = {"value": "quit" if require_port else ("disarmed" if first_launch else "done")}
 
     def sync_nav() -> None:
         idx = stack.currentIndex()
         step_lbl.setText(f"Setup Guide — Step {idx + 1} of 3")
         back_btn.setEnabled(idx > 0)
         next_btn.setVisible(idx < 2)
+        next_btn.setEnabled(bool(port_ready["v"]) if idx == 0 else True)
         finish_btn.setVisible(idx == 2)
+
+    def _save_selected_port(chosen: str) -> None:
+        if not chosen:
+            return
+        if controller is not None:
+            try:
+                controller.set_midi_port_name(chosen)
+            except Exception:
+                pass
+        elif cfg is not None:
+            cfg["port"] = chosen
+            if config_path is not None:
+                try:
+                    config_path.write_text(
+                        json.dumps(cfg, indent=2) + "\n", encoding="utf-8"
+                    )
+                except OSError:
+                    pass
+
+    def refresh_p1() -> None:
+        p1_port_box.blockSignals(True)
+        try:
+            p1_port_box.clear()
+            try:
+                names = _available_virtual_ports()
+            except Exception:
+                names = []
+            p1_port_box.addItems(names)
+            if controller is not None:
+                cur = str(controller.overlay_snapshot().settings_midi_port or "loopMIDI Port")
+            else:
+                cur = str((cfg or {}).get("port") or "loopMIDI Port")
+            if "microsoft" in cur.lower():
+                cur = "loopMIDI Port"
+
+            idx = next((i for i, n in enumerate(names) if n.lower() == cur.lower()), -1)
+            if idx >= 0:
+                p1_port_box.setCurrentIndex(idx)
+                p1_status.setText(f"Connected to '{names[idx]}' — ready!")
+                p1_status.setStyleSheet(f"color: {ARMED_FG}; font-weight: bold;")
+                port_ready["v"] = True
+            elif names:
+                p1_port_box.setCurrentIndex(0)
+                _save_selected_port(names[0])
+                p1_status.setText(
+                    f"'{cur}' not found; selected '{names[0]}'. Or create 'loopMIDI Port' in loopMIDI and click Re-check."
+                )
+                p1_status.setStyleSheet(f"color: {WARN_FG};")
+                port_ready["v"] = True
+            else:
+                p1_status.setText(
+                    "No virtual MIDI ports found yet (Microsoft GS Wavetable Synth cannot route to a DAW). "
+                    "Install loopMIDI, click '+' to create 'loopMIDI Port', then click Re-check."
+                )
+                p1_status.setStyleSheet(f"color: {DISARMED_FG};")
+                port_ready["v"] = False
+        finally:
+            p1_port_box.blockSignals(False)
+        sync_nav()
+
+    p1_recheck.clicked.connect(refresh_p1)
+    p1_port_box.currentTextChanged.connect(_save_selected_port)
 
     back_btn.clicked.connect(
         lambda: (stack.setCurrentIndex(max(0, stack.currentIndex() - 1)), sync_nav())
@@ -393,18 +357,30 @@ def show_setup_wizard(
         lambda: (stack.setCurrentIndex(min(2, stack.currentIndex() + 1)), sync_nav())
     )
 
+    if require_port:
+        quit_btn.clicked.connect(lambda: (result.__setitem__("value", "quit"), dlg.reject()))
+    if first_launch:
+        stay_disarmed_btn.clicked.connect(
+            lambda: (result.__setitem__("value", "disarmed"), dlg.accept())
+        )
+
     def on_finish() -> None:
         if first_launch:
-            try:
-                controller.set_armed(True)
-            except Exception:
-                pass
+            result["value"] = "arm"
+            if controller is not None:
+                try:
+                    controller.set_armed(True)
+                except Exception:
+                    pass
+        else:
+            result["value"] = "done"
         dlg.accept()
 
     finish_btn.clicked.connect(on_finish)
-    sync_nav()
+    refresh_p1()
     dlg.show()
     dlg.raise_()
     dlg.activateWindow()
     set_dark_title_bar(dlg)
     dlg.exec()
+    return result["value"]
