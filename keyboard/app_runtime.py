@@ -379,13 +379,17 @@ class MidiRuntime:
         self.controller = controller
         self._cfg = cfg
         controller.bind_config_storage(cfg, resolve_config_path())
-        if not bool(cfg.get("first_run_initialized", True)):
+        first_launch = not bool(cfg.get("first_run_initialized", True))
+        if first_launch:
             from settings_reset import apply_first_launch_defaults
 
+            chosen_port = str(cfg.get("port", "")).strip()
             apply_first_launch_defaults(
                 controller,
                 hall_hardware_ready=bool(hall_reader is not None),
             )
+            if chosen_port:
+                controller.set_midi_port_name(chosen_port)
             cfg["first_run_initialized"] = True
             controller._persist_config()
 
@@ -397,6 +401,8 @@ class MidiRuntime:
             self._scale_worker = scale_worker
             controller.bind_scale_light_worker(scale_worker)
             scale_worker.start()
+            if first_launch and controller.scale_light_enabled and not controller._manual_kb_rgb:
+                scale_worker.request_refresh(force=True)
 
         controller.install()
         mouse = RawMouseListener(
@@ -467,8 +473,22 @@ class MidiRuntime:
                 self.shutdown(reason=reason)
 
 
+def user_data_dir() -> Path:
+    """Writable per-user data dir when frozen (%APPDATA%\\LinearQwertyMidi), else repo dir."""
+    if getattr(sys, "frozen", False):
+        import os
+
+        root = Path(os.environ.get("APPDATA") or str(Path.home())) / "LinearQwertyMidi"
+        try:
+            root.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
+        return root
+    return Path(__file__).resolve().parent
+
+
 def app_base_dir() -> Path:
-    """Directory for user data (config beside the exe when frozen)."""
+    """Directory beside the executable (or repo dir in dev mode)."""
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parent
     return Path(__file__).resolve().parent
@@ -477,11 +497,12 @@ def app_base_dir() -> Path:
 def _bundled_config_candidates() -> list[Path]:
     out: list[Path] = []
     if getattr(sys, "frozen", False):
+        base = app_base_dir()
         meipass = getattr(sys, "_MEIPASS", None)
         if meipass:
             out.append(Path(meipass) / "config.json")
-        base = app_base_dir()
         out.append(base / "_internal" / "config.json")
+        out.append(base / "config.json")
     dev = Path(__file__).resolve().parent / "config.json"
     out.append(dev)
     seen: set[Path] = set()
@@ -496,18 +517,19 @@ def _bundled_config_candidates() -> list[Path]:
 
 
 def resolve_config_path() -> Path:
-    """``config.json`` next to the exe (editable); seed from PyInstaller bundle on first run."""
+    """Writable ``config.json`` (in %APPDATA% when frozen, beside main.py in dev); seed on first run."""
     import shutil
 
-    beside = app_base_dir() / "config.json"
-    if beside.is_file():
-        return beside
+    target = user_data_dir() / "config.json"
+    if target.is_file():
+        return target
     for bundled in _bundled_config_candidates():
         if not bundled.is_file():
             continue
         try:
-            shutil.copy2(bundled, beside)
-            return beside
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(bundled, target)
+            return target
         except OSError:
             return bundled
-    return beside
+    return target

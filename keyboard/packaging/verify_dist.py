@@ -18,6 +18,17 @@ def main() -> int:
     cfg = dist / "config.json"
     if not cfg.is_file():
         errors.append(f"missing config.json next to exe: {cfg}")
+    else:
+        try:
+            import json
+
+            parsed = json.loads(cfg.read_text(encoding="utf-8"))
+            if parsed.get("first_run_initialized", True) is not False:
+                errors.append(
+                    "shipped config.json must have first_run_initialized=false"
+                )
+        except Exception as exc:
+            errors.append(f"invalid config.json: {exc}")
     internal = dist / "_internal"
     if not internal.is_dir():
         errors.append(f"missing _internal folder: {internal}")
@@ -27,10 +38,19 @@ def main() -> int:
             f"config.json not in _internal (runtime will seed from bundle): {bundled_cfg}"
         )
     if internal.is_dir():
-        for asset in ("checkmark.svg", "arrow_up.svg", "arrow_down.svg"):
+        for asset in (
+            "checkmark.svg",
+            "arrow_up.svg",
+            "arrow_down.svg",
+            "remap_presets/Hall-Effect Default.json",
+            "remap_presets/Non-Hall Effect default.json",
+            "docs/ableton_midi_settings.png",
+            "docs/ableton_options_settings.png",
+            "docs/loopmidi_create_port.png",
+        ):
             asset_path = internal / asset
             if not asset_path.is_file():
-                errors.append(f"missing UI SVG asset in _internal: {asset_path}")
+                errors.append(f"missing bundled asset in _internal: {asset_path}")
     if errors:
         print("verify_dist FAILED:", file=sys.stderr)
         for line in errors:

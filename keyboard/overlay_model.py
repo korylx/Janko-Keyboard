@@ -218,6 +218,8 @@ class OverlaySnapshot:
     remap_upper_semitones: int = 0
     remap_lower_semitones: int = 0
     continuous_deadzone: float = 0.2
+    live_hall_max_raw: int = 0
+    live_aftertouch_max: int = 0
 
 
 def make_snapshot(**overrides: object) -> OverlaySnapshot:

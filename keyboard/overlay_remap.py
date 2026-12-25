@@ -191,6 +191,9 @@ class KeyRemapPanel:
         create_btn = QPushButton("Create Preset...")
         create_btn.clicked.connect(self._on_create_preset)
         preset_row.addWidget(create_btn)
+        v_hint = QLabel("Tip: v = velocity (v= sets velocity, v+ / v- shifts it)")
+        v_hint.setStyleSheet(f"color: {STATUS_FG}; font-size: 8pt; font-style: italic;")
+        preset_row.addWidget(v_hint)
         preset_row.addStretch(1)
         root_lay.addLayout(preset_row)
 
@@ -233,6 +236,13 @@ class KeyRemapPanel:
 
         # 0: empty (pitch, chord_slide, legato_glide, freeze_cc, off)
         empty_page = QWidget()
+        empty_lay = QVBoxLayout(empty_page)
+        empty_lay.setContentsMargins(0, 0, 0, 0)
+        empty_desc = QLabel("")
+        empty_desc.setWordWrap(True)
+        empty_desc.setStyleSheet(f"color: {STATUS_FG}; font-style: italic;")
+        empty_lay.addWidget(empty_desc)
+        self._empty_action_desc = empty_desc
         self._opt_index_by_aid["__empty__"] = opts_stack.addWidget(empty_page)
 
         # 1: octave_shift
@@ -386,6 +396,21 @@ class KeyRemapPanel:
         else:
             idx = self._opt_index_by_aid["__empty__"]
         self._opts_stack.setCurrentIndex(idx)
+        if idx == self._opt_index_by_aid["__empty__"]:
+            descs = {
+                "chord_slide": (
+                    "MPE Chord Slide: Press or hold while playing a new chord to smoothly pitch-bend all notes of your held/sustained chord into the new chord."
+                ),
+                "legato_glide": (
+                    "Legato Glide: Hold for melodic playing — each released note automatically glides into the next note you press without lifting this key."
+                ),
+                "freeze_cc": (
+                    "Freeze CC: Locks active continuous CC values when pressed; release the CC keys, then press back near the locked level to resume."
+                ),
+                "pitch": "Plays this key's normal musical note in the Janko layout.",
+                "off": "Disables this key (does not send MIDI or type while armed).",
+            }
+            self._empty_action_desc.setText(descs.get(aid, ""))
 
     def _select_key(self, vk: int) -> None:
         self._selected_vk = int(vk)

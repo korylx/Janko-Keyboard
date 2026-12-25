@@ -11,6 +11,7 @@ APP_MODULES: tuple[str, ...] = (
     "overlay_model",
     "qt_theme",
     "settings_reset",
+    "setup_wizard",
     "status_sink",
     "key_remaps",
     "remap_presets",

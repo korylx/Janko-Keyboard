@@ -1,6 +1,6 @@
 {
   "first_run_initialized": true,
-  "port": "loopMIDI Port",
+  "port": "Microsoft GS Wavetable Synth",
   "root_note": 46,
   "bottom_rows_semitones": 2,
   "layout": "extended_janko",
@@ -9,7 +9,7 @@
   "start_armed": true,
   "channel": 0,
   "dual_channel": true,
-  "mpe": false,
+  "mpe": true,
   "chord_slide_ms": 100,
   "chord_slide_smooth_ms": 0,
   "mpe_pb_range": 48,
@@ -40,7 +40,7 @@
     ],
     "humanize": {
       "mean": 80,
-      "sd": 0.0,
+      "sd": 12.0,
       "correlation": 0.25
     },
     "fixed": {
@@ -158,12 +158,12 @@
     "sharps_as_flats": true,
     "high_row_octave_offset": 0,
     "lower_row_octave_offset": 0,
-    "settings_x": 74,
-    "settings_y": 426,
+    "settings_x": 191,
+    "settings_y": 349,
     "settings_width": 920,
     "settings_height": 680,
-    "x": 200,
-    "y": 200,
+    "x": 94,
+    "y": 318,
     "width": 980,
     "height": 491
   },
@@ -194,7 +194,7 @@
       ]
     },
     "lock_tonic_position": true,
-    "manual_rgb": true
+    "manual_rgb": false
   },
   "debug": true,
   "key_remaps": {
@@ -214,32 +214,11 @@
       "fixed_bend": false,
       "curve": "linear"
     },
-    "46": {
-      "action": "cc",
-      "cc": 11,
-      "channel": null,
-      "invert": false,
-      "curve": "linear"
+    "37": {
+      "action": "legato_glide"
     },
-    "119": {
-      "action": "velocity_set",
-      "velocity": 20
-    },
-    "120": {
-      "action": "velocity_set",
-      "velocity": 45
-    },
-    "121": {
-      "action": "velocity_set",
-      "velocity": 70
-    },
-    "122": {
-      "action": "velocity_set",
-      "velocity": 95
-    },
-    "123": {
-      "action": "velocity_set",
-      "velocity": 120
+    "161": {
+      "action": "chord_slide"
     },
     "162": {
       "action": "octave_shift",
@@ -247,14 +226,9 @@
       "target_rows": "top"
     },
     "164": {
-      "action": "velocity_delta",
-      "velocity_delta": -24,
-      "target_rows": "both"
-    },
-    "165": {
-      "action": "velocity_delta",
-      "velocity_delta": 24,
-      "target_rows": "both"
+      "action": "octave_shift",
+      "semitones": -24,
+      "target_rows": "top"
     }
   },
   "freeze_cc_grace_ms": 300,

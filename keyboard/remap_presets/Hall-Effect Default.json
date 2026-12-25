@@ -64,6 +64,9 @@
       "channel": null,
       "invert": false,
       "curve": "linear"
+    },
+    "161": {
+      "action": "legato_glide"
     }
   }
 }

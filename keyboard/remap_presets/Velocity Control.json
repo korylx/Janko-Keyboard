@@ -1,5 +1,5 @@
 {
-  "name": "Non-Velocity Default",
+  "name": "Velocity Control",
   "key_remaps": {
     "33": {
       "action": "pitch_bend",

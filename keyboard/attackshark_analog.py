@@ -282,6 +282,13 @@ class AttackSharkAnalogReader:
     def travel_scale_max(self) -> int:
         return self._travel_scale()
 
+    def max_live_raw(self) -> int:
+        """Return highest live raw ADC reading across all 128 matrix slots."""
+        if not self._ready:
+            return 0
+        with self._state_lock:
+            return max(self._latest_raw, default=0)
+
     def slot_for_vk(self, vk: int) -> int:
         return self._vk_to_slot.get(vk, -1)
 

@@ -27,6 +27,7 @@ from qt_theme import (
     KEY_BG,
     KEY_EDGE,
     STATUS_FG,
+    disable_wheel_on_inputs,
     move_window_on_screen,
     set_dark_title_bar,
     set_no_activate,
@@ -188,10 +189,12 @@ class AppWindow:
         *,
         always_on_top: bool = False,
         on_quit: Callable[[], None] | None = None,
+        show_setup_on_launch: bool = False,
     ) -> None:
         self._controller = controller
         self._always_on_top = bool(always_on_top)
         self._on_quit = on_quit
+        self._show_setup_on_launch = bool(show_setup_on_launch)
 
     def run(self) -> None:
         try:
@@ -348,6 +351,19 @@ class AppWindow:
         remap_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         remap_btn.clicked.connect(lambda: open_settings_tab("remap"))
         ctrl_row.addWidget(remap_btn)
+
+        def open_setup_guide(*, first_launch: bool = False) -> None:
+            try:
+                from setup_wizard import show_setup_wizard
+
+                show_setup_wizard(root, self._controller, first_launch=first_launch)
+            except Exception as exc:
+                self._controller.on_status(f"Setup guide error: {exc}")
+
+        setup_btn = QPushButton("Setup…")
+        setup_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        setup_btn.clicked.connect(lambda: open_setup_guide(first_launch=False))
+        ctrl_row.addWidget(setup_btn)
         ctrl_row.addStretch(1)
         layout.addLayout(ctrl_row)
 
@@ -395,7 +411,10 @@ class AppWindow:
         def poll() -> None:
             snap: OverlaySnapshot = self._controller.overlay_snapshot()
             if snap.visible and not shown["v"]:
+                set_no_activate(root)
                 root.show()
+                if root.isMinimized():
+                    root.showNormal()
                 set_no_activate(root)
                 set_dark_title_bar(root)
                 shown["v"] = True
@@ -434,6 +453,7 @@ class AppWindow:
                     else:
                         root.setWindowFlags(cur_flags & ~Qt.WindowType.WindowStaysOnTopHint)
                     if shown["v"]:
+                        set_no_activate(root)
                         root.show()
                         set_no_activate(root)
                         set_dark_title_bar(root)
@@ -490,5 +510,8 @@ class AppWindow:
         timer = QTimer(root)
         timer.timeout.connect(poll)
         timer.start(30)
+        disable_wheel_on_inputs(root)
         poll()
+        if self._show_setup_on_launch:
+            QTimer.singleShot(80, lambda: open_setup_guide(first_launch=True))
         app.exec()

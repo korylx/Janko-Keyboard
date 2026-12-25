@@ -7,6 +7,7 @@ from typing import Any
 
 VK_PRIOR = 0x21
 VK_NEXT = 0x22
+VK_LEFT = 0x25
 VK_DELETE = 0x2E
 VK_F8 = 0x77
 VK_F9 = 0x78
@@ -22,19 +23,14 @@ PROTECTED_VKS: frozenset[int] = frozenset()
 
 
 def default_key_remaps() -> dict[int, "KeyRemap"]:
-    """Default non-velocity remaps (PgUp/PgDn bend, Del CC11, F8-F12 vel, LCtrl/Alts)."""
+    """Default non-Hall-Effect remaps (PgUp/PgDn bend, Left legato_glide, RShift chord_slide, LCtrl/LAlt oct)."""
     return {
         VK_PRIOR: KeyRemap(action="pitch_bend", direction="up"),
         VK_NEXT: KeyRemap(action="pitch_bend", direction="down"),
-        VK_DELETE: KeyRemap(action="cc", cc=11),
-        VK_F8: KeyRemap(action="velocity_set", velocity=20),
-        VK_F9: KeyRemap(action="velocity_set", velocity=45),
-        VK_F10: KeyRemap(action="velocity_set", velocity=70),
-        VK_F11: KeyRemap(action="velocity_set", velocity=95),
-        VK_F12: KeyRemap(action="velocity_set", velocity=120),
+        VK_LEFT: KeyRemap(action="legato_glide"),
+        VK_RSHIFT: KeyRemap(action="chord_slide"),
         VK_LCONTROL: KeyRemap(action="octave_shift", semitones=-12, target_rows="top"),
-        VK_LMENU: KeyRemap(action="velocity_delta", velocity_delta=-24, target_rows="both"),
-        VK_RMENU: KeyRemap(action="velocity_delta", velocity_delta=24, target_rows="both"),
+        VK_LMENU: KeyRemap(action="octave_shift", semitones=-24, target_rows="top"),
     }
 
 REMAP_ACTIONS = frozenset(

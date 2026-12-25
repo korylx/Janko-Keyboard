@@ -1,21 +1,26 @@
 # Linear QWERTY MIDI Controller (Windows)
 
-Turns a US QWERTY keyboard into an expressive Janko MIDI controller.
+**[Download for Windows (`LinearQwertyMidi-setup.exe`)](https://github.com/korylx/Janko-Keyboard/releases/latest/download/LinearQwertyMidi-setup.exe)**
 
-**Windows only.**
+Turns a US QWERTY keyboard into an expressive Janko MIDI controller. **Windows only.**
 
 ---
 
 ## Setup Instructions
 
-1. **Install loopMIDI:** Download [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html) and create a virtual MIDI port named **`loopMIDI Port`** (or pick another port later in **App settings → MIDI → Port** and restart the app).
-2. **Install & launch the app:** Download and run **[LinearQwertyMidi-setup.exe](https://github.com/korylx/Janko-Keyboard/releases/latest/download/LinearQwertyMidi-setup.exe)**, then launch **Linear QWERTY MIDI** from the Start Menu or desktop shortcut.
-3. **Arm / Disarm (`Ctrl+Shift+A`):** The app starts **armed** on launch (keys send MIDI instead of typing). Press **`Ctrl+Shift+A`** to **disarm** it so your keyboard types normally while you set up your DAW, and press **`Ctrl+Shift+A`** again when you're ready to play.
-4. **Configure your DAW (Ableton Live, etc.):**
-   - Open your **DAW settings → Link, Tempo & MIDI** (or MIDI Preferences).
-   - On the **`loopMIDI Port`** MIDI input, enable **Track**, **MPE**, and **Aftertouch**.
-   - On MPE-capable instruments/plugins, enable **MPE** and set pitch-bend range to **48 semitones** (required for Chord Slide and Legato Glide).
-5. **Show / hide map (`Ctrl+Shift+M`):** Press **`Ctrl+Shift+M`** at any time to toggle the live keyboard map window.
+1. **Download & install:** Run **[LinearQwertyMidi-setup.exe](https://github.com/korylx/Janko-Keyboard/releases/latest/download/LinearQwertyMidi-setup.exe)** and launch **Linear QWERTY MIDI** (if Windows SmartScreen shows *"Windows protected your PC"*, click **More info → Run anyway**). The in-app setup guide walks you through installing [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html) if you don't have it yet — if you install loopMIDI for the first time, relaunch the app if the port doesn't appear immediately.
+2. **Arm / Disarm (`Ctrl+Shift+A`):** The app starts **armed** on launch (keys send MIDI instead of typing; during the first-launch Setup Guide it stays disarmed until you finish). Press **`Ctrl+Shift+A`** to **disarm** whenever you want to type normally.
+3. **Configure your DAW (Ableton Live, etc.):**
+   - Open your **DAW settings** via **Options → Settings… (`Ctrl+,`)** → **Link, Tempo & MIDI → Input Ports**:
+
+   ![Ableton Live Options -> Settings](keyboard/docs/ableton_options_settings.png)
+
+   - Find **`loopMIDI Port`** under **Input Ports** and enable **Track**, **Remote**, and **MPE**:
+
+   ![Ableton Live MIDI Input Ports](keyboard/docs/ableton_midi_settings.png)
+
+   - Some instruments/plugins may also require enabling **MPE** in their own settings.
+4. **Show / hide map (`Ctrl+Shift+M`):** Press **`Ctrl+Shift+M`** at any time to toggle the live keyboard map window.
 
 *(Developers building from source can run from `keyboard/`; end users should use the installer above.)*
 
@@ -27,12 +32,12 @@ Turns a US QWERTY keyboard into an expressive Janko MIDI controller.
 - **Sustain:** **Space** sends MIDI sustain (CC 64) — on/off on standard keyboards, or continuous half-pedal on Hall-Effect keyboards.
 - **Octave & Transpose:** Shift top and bottom rows independently in **App settings → Layout**, or use **Transpose** on the map window to shift pitch in place without moving the tonic key.
 - **Scale & RGB:** Use **Scale**, **Tonic**, and **RGB** on the map window to highlight in-scale notes on screen (and on compatible Hall-Effect keyboard LEDs).
-- **Remap Keys & Presets:** Click any key on the map (or open **App settings → Remap keys**) to assign **Pitch bend**, **CC** (including nonlinear/whammy curves), **Chord slide**, **Legato glide**, **Freeze CC**, **Octave shift**, or **Velocity** actions, or switch presets.
-- **MPE Chord Slide:** Smoothly bends a held or sustained chord into newly played notes.
-- **Legato Glide:** Hold the Legato Glide key to automatically bend released notes into newly played notes without lifting the glide key.
+- **Remap Keys & Presets:** Click any key on the map (or open **App settings → Remap keys**) to assign **Pitch bend**, **CC** (including nonlinear/whammy curves), **Chord slide**, **Legato glide**, **Freeze CC**, **Octave shift**, or **Velocity** actions (`v = velocity`, e.g., `v=70` sets velocity and `v+24` / `v-24` shifts it), or switch presets.
+- **MPE Chord Slide:** Hold a chord → press and hold the **Slide** key (`Left Arrow` on HE, `Right Shift` on standard) → play the next chord → release **Slide** to bend the whole chord smoothly. (On HE keyboards, pressing **Slide** deeper smoothly controls the bend.)
+- **Legato Glide:** Hold the **Glide** key (`Right Shift` on HE, `Left Arrow` on standard) → play a note → play the next note as you release the first → release **Glide**. Every released note automatically glides into the next.
 - **Freeze CC:** Press while holding CC keys to lock their values; release, then press back near the locked level to unfreeze and resume control.
 
-On first launch, the app automatically chooses the **Hall-Effect Expressive** preset (with MPE on) if a compatible Hall-Effect keyboard is connected, or the **Non-Velocity Default** preset for standard keyboards.
+On first launch, the app automatically chooses **Hall-Effect Default** if a compatible Hall-Effect keyboard is connected, or **Non-Hall Effect default** for standard keyboards.
 
 ---
 

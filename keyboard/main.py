@@ -109,9 +109,13 @@ def _detach_console_for_gui() -> None:
 
 def _run_gui(cfg: dict, *, keep_console: bool = False, log_file: str = "") -> int:
     from overlay_ui import AppWindow
+    from setup_wizard import ensure_midi_port_or_prompt
 
     if not keep_console:
         _detach_console_for_gui()
+    if not ensure_midi_port_or_prompt(cfg, resolve_config_path()):
+        return 0
+    is_first_launch = not bool(cfg.get("first_run_initialized", True))
     emit, handle = _make_status_sink(echo_stdout=keep_console, log_file=log_file)
     overlay_cfg = cfg.get("overlay") if isinstance(cfg.get("overlay"), dict) else {}
     runtime = MidiRuntime(
@@ -122,6 +126,8 @@ def _run_gui(cfg: dict, *, keep_console: bool = False, log_file: str = "") -> in
     )
     runtime.start()
     assert runtime.controller is not None
+    if is_first_launch:
+        runtime.controller.set_armed(False)
 
     def on_quit() -> None:
         runtime.request_shutdown(reason="window_close")
@@ -130,6 +136,7 @@ def _run_gui(cfg: dict, *, keep_console: bool = False, log_file: str = "") -> in
         runtime.controller,
         always_on_top=bool(overlay_cfg.get("always_on_top", False)),
         on_quit=on_quit,
+        show_setup_on_launch=is_first_launch,
     )
     try:
         app.run()

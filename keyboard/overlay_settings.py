@@ -16,6 +16,7 @@ from qt_theme import (
     MUTED_FG,
     STATUS_FG,
     WARN_FG,
+    disable_wheel_on_inputs,
     move_window_on_screen,
     set_dark_title_bar,
 )
@@ -33,16 +34,14 @@ def parse_row_octave_ui(label: str) -> int:
     return val
 
 
-def _muted_note(text: str, *, color: str = MUTED_FG, bold: bool = False) -> Any:
+def _muted_note(text: str, *, color: str = "#a8b6c4", bold: bool = False) -> Any:
     from PySide6.QtWidgets import QLabel
 
     lbl = QLabel(text)
     lbl.setWordWrap(True)
-    style = f"color: {color}; font-size: 8.5pt;"
+    style = f"color: {color}; font-size: 9pt; padding-bottom: 3px;"
     if bold:
         style += " font-weight: bold;"
-    else:
-        style += " font-style: italic;"
     lbl.setStyleSheet(style)
     return lbl
 
@@ -234,6 +233,120 @@ class _StrikeCalibrationPlot:
         return _Impl()
 
 
+class _ActuationMeter:
+    """Live key-travel bar with a vertical marker at Actuation raw."""
+
+    def __new__(cls) -> Any:
+        from PySide6.QtCore import QRectF, Qt
+        from PySide6.QtGui import QColor, QPainter, QPen
+        from PySide6.QtWidgets import QWidget
+
+        class _Impl(QWidget):
+            def __init__(self) -> None:
+                super().__init__()
+                self._live_raw = 0
+                self._act_raw = 77
+                self._scale_max = 800
+                self.setMinimumHeight(24)
+                self.setMaximumHeight(24)
+
+            def set_state(self, *, live_raw: int, actuation_raw: int, scale_max: int) -> None:
+                lr = max(0, int(live_raw))
+                ar = max(1, int(actuation_raw))
+                sm = max(256, int(scale_max), ar + 40, lr)
+                if lr != self._live_raw or ar != self._act_raw or sm != self._scale_max:
+                    self._live_raw = lr
+                    self._act_raw = ar
+                    self._scale_max = sm
+                    self.update()
+
+            def paintEvent(self, _event: Any) -> None:
+                painter = QPainter(self)
+                painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+                w = float(self.width())
+                h = float(self.height())
+                painter.fillRect(QRectF(0.0, 0.0, w, h), QColor(KEY_BG))
+                painter.setPen(QPen(QColor(KEY_EDGE), 1.0))
+                painter.drawRect(QRectF(0.5, 0.5, max(1.0, w - 1.0), max(1.0, h - 1.0)))
+
+                bar_w = max(1.0, w - 140.0)
+                frac = min(1.0, max(0.0, self._live_raw / max(1, self._scale_max)))
+                act_frac = min(1.0, max(0.0, self._act_raw / max(1, self._scale_max)))
+                actuated = self._live_raw >= self._act_raw
+                fill_col = QColor(ARMED_FG if actuated else "#4da6ff")
+                if frac > 0.0:
+                    painter.fillRect(
+                        QRectF(2.0, 3.0, max(2.0, frac * (bar_w - 4.0)), h - 6.0),
+                        fill_col,
+                    )
+                mx = 2.0 + act_frac * (bar_w - 4.0)
+                painter.setPen(QPen(QColor(ACTION_FG), 2.0))
+                painter.drawLine(int(round(mx)), 1, int(round(mx)), int(h - 1))
+
+                painter.setPen(QColor(ARMED_FG if actuated else STATUS_FG))
+                label = (
+                    f"raw {self._live_raw} / act {self._act_raw} (ON)"
+                    if actuated
+                    else f"raw {self._live_raw} / act {self._act_raw}"
+                )
+                painter.drawText(
+                    QRectF(bar_w + 6.0, 0.0, 132.0, h),
+                    Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                    label,
+                )
+
+        return _Impl()
+
+
+class _AftertouchMeter:
+    """Live 0-127 MIDI Aftertouch pressure meter."""
+
+    def __new__(cls) -> Any:
+        from PySide6.QtCore import QRectF, Qt
+        from PySide6.QtGui import QColor, QPainter, QPen
+        from PySide6.QtWidgets import QWidget
+
+        class _Impl(QWidget):
+            def __init__(self) -> None:
+                super().__init__()
+                self._value = 0
+                self.setMinimumHeight(22)
+                self.setMaximumHeight(22)
+
+            def set_value(self, value: int) -> None:
+                v = max(0, min(127, int(value)))
+                if v != self._value:
+                    self._value = v
+                    self.update()
+
+            def paintEvent(self, _event: Any) -> None:
+                painter = QPainter(self)
+                painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+                w = float(self.width())
+                h = float(self.height())
+                painter.fillRect(QRectF(0.0, 0.0, w, h), QColor(KEY_BG))
+                painter.setPen(QPen(QColor(KEY_EDGE), 1.0))
+                painter.drawRect(QRectF(0.5, 0.5, max(1.0, w - 1.0), max(1.0, h - 1.0)))
+
+                bar_w = max(1.0, w - 140.0)
+                if self._value > 0:
+                    frac = self._value / 127.0
+                    painter.fillRect(
+                        QRectF(2.0, 3.0, max(2.0, frac * (bar_w - 4.0)), h - 6.0),
+                        QColor(ARMED_FG),
+                    )
+                painter.setPen(QColor(ARMED_FG if self._value > 0 else STATUS_FG))
+                pct = int(round(self._value * 100.0 / 127.0))
+                txt = f"{pct}% (Sending)" if self._value > 0 else "0%"
+                painter.drawText(
+                    QRectF(bar_w + 6.0, 0.0, 132.0, h),
+                    Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                    txt,
+                )
+
+        return _Impl()
+
+
 class SettingsWindow:
     """PySide6 tabbed Settings & Remap Keys window."""
 
@@ -269,12 +382,13 @@ class SettingsWindow:
         self._vel_mode_box: Any = None
         self._vel_base_spin: Any = None
         self._vel_sd_spin: Any = None
-        self._vel_corr_spin: Any = None
 
         self._hall_en_chk: Any = None
         self._manual_kb_rgb_chk: Any = None
         self._hall_status_lbl: Any = None
-        self._he_features_host: Any = None
+        self._he_feature_hosts: list[Any] = []
+        self._actuation_meter: Any = None
+        self._at_meter: Any = None
         self._at_en_chk: Any = None
         self._channel_at_chk: Any = None
         self._at_dz_spin: Any = None
@@ -459,7 +573,11 @@ class SettingsWindow:
             self.sync_from_snapshot(snap, armed=snap.armed)
 
         top_rst = QHBoxLayout()
-        top_rst.addStretch(1)
+        hall_status_lbl = QLabel("")
+        hall_status_lbl.setWordWrap(True)
+        hall_status_lbl.setStyleSheet(f"color: {WARN_FG}; font-weight: bold;")
+        self._hall_status_lbl = hall_status_lbl
+        top_rst.addWidget(hall_status_lbl, stretch=1)
         rst_all_btn = QPushButton("Reset all settings")
         rst_all_btn.clicked.connect(lambda: reset_settings())
         top_rst.addWidget(rst_all_btn)
@@ -588,84 +706,10 @@ class SettingsWindow:
         win_lay.addLayout(win_row)
         body.addWidget(win_gb)
 
-        # --- Expression ---
-        expr_gb = QGroupBox("Expression")
-        expr_lay = QVBoxLayout(expr_gb)
-        add_reset(expr_lay, "Expression")
-
-        ex_row1 = QHBoxLayout()
-        ex_row1.addWidget(QLabel("Chord slide duration (milliseconds)"))
-        chord_slide_ms_spin = QSpinBox()
-        chord_slide_ms_spin.setRange(50, 2000)
-        chord_slide_ms_spin.setSingleStep(25)
-        chord_slide_ms_spin.setValue(300)
-        chord_slide_ms_spin.valueChanged.connect(
-            lambda v: None if self._syncing else self._controller.set_chord_slide_ms(v)
-        )
-        ex_row1.addWidget(chord_slide_ms_spin)
-        self._chord_slide_ms_spin = chord_slide_ms_spin
-        ex_row1.addStretch(1)
-        expr_lay.addLayout(ex_row1)
-
-        ex_row2 = QHBoxLayout()
-        ex_row2.addWidget(QLabel("Legato glide overlap grace (milliseconds)"))
-        legato_grace_spin = QSpinBox()
-        legato_grace_spin.setRange(0, 500)
-        legato_grace_spin.setSingleStep(10)
-        legato_grace_spin.setValue(100)
-        legato_grace_spin.valueChanged.connect(
-            lambda v: None if self._syncing else self._controller.set_legato_glide_grace_ms(v)
-        )
-        ex_row2.addWidget(legato_grace_spin)
-        self._legato_grace_spin = legato_grace_spin
-
-        legato_finish_chk = QCheckBox("Finish legato glide on early key release")
-        legato_finish_chk.setChecked(True)
-        legato_finish_chk.toggled.connect(
-            lambda c: None if self._syncing else self._controller.set_legato_glide_finish_on_release(c)
-        )
-        ex_row2.addWidget(legato_finish_chk)
-        self._legato_finish_chk = legato_finish_chk
-        ex_row2.addStretch(1)
-        expr_lay.addLayout(ex_row2)
-
-        ex_row3 = QHBoxLayout()
-        ex_row3.addWidget(QLabel("Freeze CC grace (milliseconds)"))
-        freeze_grace_spin = QSpinBox()
-        freeze_grace_spin.setRange(0, 500)
-        freeze_grace_spin.setSingleStep(5)
-        freeze_grace_spin.setValue(30)
-        freeze_grace_spin.valueChanged.connect(
-            lambda v: None if self._syncing else self._controller.set_freeze_cc_grace_ms(v)
-        )
-        ex_row3.addWidget(freeze_grace_spin)
-        self._freeze_grace_spin = freeze_grace_spin
-
-        ex_row3.addWidget(QLabel("Freeze CC pickup tolerance (MIDI units)"))
-        freeze_tol_spin = QSpinBox()
-        freeze_tol_spin.setRange(0, 30)
-        freeze_tol_spin.setValue(5)
-        freeze_tol_spin.valueChanged.connect(
-            lambda v: None if self._syncing else self._controller.set_freeze_cc_pickup_tolerance(v)
-        )
-        ex_row3.addWidget(freeze_tol_spin)
-        self._freeze_tol_spin = freeze_tol_spin
-        ex_row3.addStretch(1)
-        expr_lay.addLayout(ex_row3)
-
-        expr_lay.addWidget(
-            _muted_note(
-                "An MPE chord slide smoothly pitch-bends every note of a sustained chord into a newly pressed chord (legato transition). "
-                "Legato glide overlap grace waits before spawning a second voice so brief key overlap glides instead. "
-                "Freeze CC locks active CC keys when pressed; after the grace period and releasing the key, press back within the pickup tolerance to resume."
-            )
-        )
-        body.addWidget(expr_gb)
-
-        # --- Non-HE Velocity ---
-        nhe_gb = QGroupBox("Non-Hall-Effect Velocity")
-        nhe_lay = QVBoxLayout(nhe_gb)
-        add_reset(nhe_lay, "Non-HE Velocity")
+        # --- Velocity ---
+        vel_gb = QGroupBox("Velocity")
+        vel_lay = QVBoxLayout(vel_gb)
+        add_reset(vel_lay, "Non-HE Velocity", label="Reset standard velocity")
         nhe_row = QHBoxLayout()
 
         def emit_non_he() -> None:
@@ -675,10 +719,9 @@ class SettingsWindow:
                 mode=self._vel_mode_box.currentText(),
                 baseline=int(self._vel_base_spin.value()),
                 sd=float(self._vel_sd_spin.value()),
-                correlation=float(self._vel_corr_spin.value()),
             )
 
-        nhe_row.addWidget(QLabel("Mode"))
+        nhe_row.addWidget(QLabel("Standard mode"))
         vel_mode_box = QComboBox()
         vel_mode_box.addItems(["humanize", "fixed"])
         vel_mode_box.currentTextChanged.connect(lambda _t: emit_non_he())
@@ -699,153 +742,32 @@ class SettingsWindow:
         vel_sd_spin.setRange(0.0, 60.0)
         vel_sd_spin.setSingleStep(2.0)
         vel_sd_spin.setDecimals(1)
-        vel_sd_spin.setValue(25.0)
+        vel_sd_spin.setValue(12.0)
         vel_sd_spin.valueChanged.connect(lambda _v: emit_non_he())
         nhe_row.addWidget(vel_sd_spin)
         self._vel_sd_spin = vel_sd_spin
-
-        nhe_row.addWidget(QLabel("Correlation"))
-        vel_corr_spin = QDoubleSpinBox()
-        vel_corr_spin.setRange(0.0, 0.99)
-        vel_corr_spin.setSingleStep(0.05)
-        vel_corr_spin.setDecimals(2)
-        vel_corr_spin.setValue(0.65)
-        vel_corr_spin.valueChanged.connect(lambda _v: emit_non_he())
-        nhe_row.addWidget(vel_corr_spin)
-        self._vel_corr_spin = vel_corr_spin
         nhe_row.addStretch(1)
-        nhe_lay.addLayout(nhe_row)
-        nhe_lay.addWidget(
+        vel_lay.addLayout(nhe_row)
+        vel_lay.addWidget(
             _muted_note(
-                "Used when no Hall-Effect keyboard is active. Humanize adds natural variation around your baseline velocity."
+                "Used when no Hall-Effect keyboard is active. Humanize adds natural variation around your baseline velocity. "
+                "On the key map, v = velocity (for example, v=80 sets velocity and v+24 / v-24 shifts it)."
             )
         )
-        body.addWidget(nhe_gb)
 
-        # --- Hall-Effect Keyboard ---
-        he_gb = QGroupBox("Hall-Effect Keyboard")
-        he_lay = QVBoxLayout(he_gb)
-        he_hdr = QHBoxLayout()
-        hall_en_chk = QCheckBox("Hall-Effect keyboard enabled")
-        hall_en_chk.toggled.connect(
-            lambda c: None if self._syncing else self._controller.set_hall_enabled(c)
-        )
-        he_hdr.addWidget(hall_en_chk)
-        self._hall_en_chk = hall_en_chk
-
-        manual_rgb_chk = QCheckBox("Manual Update KB RGB button (disable auto-flash)")
-        manual_rgb_chk.toggled.connect(
-            lambda c: None if self._syncing else self._controller.set_manual_kb_rgb(c)
-        )
-        he_hdr.addWidget(manual_rgb_chk)
-        self._manual_kb_rgb_chk = manual_rgb_chk
-
-        he_hdr.addStretch(1)
-        he_lay.addLayout(he_hdr)
-
-        hall_status_lbl = QLabel("")
-        hall_status_lbl.setWordWrap(True)
-        hall_status_lbl.setStyleSheet(f"color: {WARN_FG}; font-weight: bold;")
-        self._hall_status_lbl = hall_status_lbl
-        he_lay.addWidget(hall_status_lbl)
-
-        he_host = QWidget()
-        he_host_lay = QVBoxLayout(he_host)
-        he_host_lay.setContentsMargins(0, 4, 0, 0)
+        # Hall-Effect Strike Velocity & Calibration (greyed out when no HE keyboard)
+        vel_he_host = QWidget()
+        he_host_lay = QVBoxLayout(vel_he_host)
+        he_host_lay.setContentsMargins(0, 6, 0, 0)
         he_host_lay.setSpacing(6)
-        self._he_features_host = he_host
+        self._he_feature_hosts.append(vel_he_host)
 
-        at_row1 = QHBoxLayout()
-        at_en_chk = QCheckBox("Aftertouch")
-        at_en_chk.toggled.connect(
-            lambda c: None if self._syncing else self._controller.set_aftertouch_enabled(c)
+        he_host_lay.addWidget(
+            _muted_note(
+                "Hall-Effect Strike Velocity & Actuation (Hall-Effect keyboard only — greyed out when none is connected):",
+                bold=True,
+            )
         )
-        at_row1.addWidget(at_en_chk)
-        self._at_en_chk = at_en_chk
-
-        channel_at_chk = QCheckBox("Channel Aftertouch")
-        channel_at_chk.toggled.connect(
-            lambda c: None if self._syncing else self._controller.set_channel_at_enabled(c)
-        )
-        at_row1.addWidget(channel_at_chk)
-        self._channel_at_chk = channel_at_chk
-
-        at_row1.addWidget(QLabel("Aftertouch deadzone"))
-        at_dz_spin = QDoubleSpinBox()
-        at_dz_spin.setRange(0.0, 0.90)
-        at_dz_spin.setSingleStep(0.05)
-        at_dz_spin.setDecimals(2)
-        at_dz_spin.valueChanged.connect(
-            lambda v: None if self._syncing else self._controller.set_aftertouch_deadzone(v)
-        )
-        at_row1.addWidget(at_dz_spin)
-        self._at_dz_spin = at_dz_spin
-
-        at_row1.addWidget(QLabel("Start %"))
-        at_start_spin = QSpinBox()
-        at_start_spin.setRange(0, 100)
-        at_start_spin.setSingleStep(5)
-        at_start_spin.valueChanged.connect(
-            lambda v: None if self._syncing else self._controller.set_aftertouch_start_pct(v)
-        )
-        at_row1.addWidget(at_start_spin)
-        self._at_start_spin = at_start_spin
-
-        at_row1.addWidget(QLabel("End %"))
-        at_end_spin = QSpinBox()
-        at_end_spin.setRange(0, 100)
-        at_end_spin.setSingleStep(5)
-        at_end_spin.valueChanged.connect(
-            lambda v: None if self._syncing else self._controller.set_aftertouch_end_pct(v)
-        )
-        at_row1.addWidget(at_end_spin)
-        self._at_end_spin = at_end_spin
-        at_row1.addStretch(1)
-        he_host_lay.addLayout(at_row1)
-
-        he_row2 = QHBoxLayout()
-        he_row2.addWidget(QLabel("Continuous deadzone"))
-        cont_dz_spin = QDoubleSpinBox()
-        cont_dz_spin.setRange(0.0, 0.90)
-        cont_dz_spin.setSingleStep(0.02)
-        cont_dz_spin.setDecimals(2)
-        cont_dz_spin.valueChanged.connect(
-            lambda v: None if self._syncing else self._controller.set_continuous_deadzone(v)
-        )
-        he_row2.addWidget(cont_dz_spin)
-        self._cont_dz_spin = cont_dz_spin
-
-        he_row2.addWidget(QLabel("Chord slide smoothing (milliseconds)"))
-        smooth_ms_spin = QSpinBox()
-        smooth_ms_spin.setRange(0, 100)
-        smooth_ms_spin.setSingleStep(5)
-        smooth_ms_spin.valueChanged.connect(
-            lambda v: None if self._syncing else self._controller.set_chord_slide_smooth_ms(v)
-        )
-        he_row2.addWidget(smooth_ms_spin)
-        self._smooth_ms_spin = smooth_ms_spin
-
-        he_row2.addStretch(1)
-        he_host_lay.addLayout(he_row2)
-
-        he_row3 = QHBoxLayout()
-        space_en_chk = QCheckBox("Space continuous sustain")
-        space_en_chk.toggled.connect(
-            lambda c: None if self._syncing else self._controller.set_space_pedal_enabled(c)
-        )
-        he_row3.addWidget(space_en_chk)
-        self._space_en_chk = space_en_chk
-
-        space_inv_chk = QCheckBox("Invert Space")
-        space_inv_chk.toggled.connect(
-            lambda c: None if self._syncing else self._controller.set_space_pedal_invert(c)
-        )
-        he_row3.addWidget(space_inv_chk)
-        self._space_inv_chk = space_inv_chk
-        he_row3.addStretch(1)
-        he_host_lay.addLayout(he_row3)
-
-        # Strike velocity & calibration
         add_reset(he_host_lay, "Strike velocity", label="Reset velocity calibration")
         sv_row = QHBoxLayout()
         sv_row.addWidget(QLabel("Actuation raw"))
@@ -876,6 +798,16 @@ class SettingsWindow:
         self._cal_use_chk = cal_use_chk
         sv_row.addStretch(1)
         he_host_lay.addLayout(sv_row)
+
+        actuation_meter = _ActuationMeter()
+        self._actuation_meter = actuation_meter
+        he_host_lay.addWidget(actuation_meter)
+        he_host_lay.addWidget(
+            _muted_note(
+                "Actuation raw sets how far down a key must travel before firing a note (lower = lighter hair-trigger; higher = deeper press). "
+                "Press any key slowly to watch the live bar cross the yellow actuation line."
+            )
+        )
 
         he_host_lay.addWidget(
             _muted_note(
@@ -992,7 +924,234 @@ class SettingsWindow:
         self._cal_plot = cal_plot
         he_host_lay.addWidget(cal_plot)
 
-        he_lay.addWidget(he_host)
+        vel_lay.addWidget(vel_he_host)
+        body.addWidget(vel_gb)
+
+        # --- Aftertouch (Hall-Effect only) ---
+        at_gb = QGroupBox("Aftertouch (Hall-Effect only)")
+        at_gb_lay = QVBoxLayout(at_gb)
+        at_he_host = QWidget()
+        at_host_lay = QVBoxLayout(at_he_host)
+        at_host_lay.setContentsMargins(0, 0, 0, 0)
+        at_host_lay.setSpacing(6)
+        self._he_feature_hosts.append(at_he_host)
+
+        at_row1 = QHBoxLayout()
+        at_en_chk = QCheckBox("Aftertouch")
+        at_en_chk.toggled.connect(
+            lambda c: None if self._syncing else self._controller.set_aftertouch_enabled(c)
+        )
+        at_row1.addWidget(at_en_chk)
+        self._at_en_chk = at_en_chk
+
+        channel_at_chk = QCheckBox("Channel Aftertouch")
+        channel_at_chk.toggled.connect(
+            lambda c: None if self._syncing else self._controller.set_channel_at_enabled(c)
+        )
+        at_row1.addWidget(channel_at_chk)
+        self._channel_at_chk = channel_at_chk
+
+        at_row1.addWidget(QLabel("Aftertouch deadzone"))
+        at_dz_spin = QDoubleSpinBox()
+        at_dz_spin.setRange(0.0, 0.90)
+        at_dz_spin.setSingleStep(0.05)
+        at_dz_spin.setDecimals(2)
+        at_dz_spin.valueChanged.connect(
+            lambda v: None if self._syncing else self._controller.set_aftertouch_deadzone(v)
+        )
+        at_row1.addWidget(at_dz_spin)
+        self._at_dz_spin = at_dz_spin
+
+        at_row1.addWidget(QLabel("Start %"))
+        at_start_spin = QSpinBox()
+        at_start_spin.setRange(0, 100)
+        at_start_spin.setSingleStep(5)
+        at_start_spin.valueChanged.connect(
+            lambda v: None if self._syncing else self._controller.set_aftertouch_start_pct(v)
+        )
+        at_row1.addWidget(at_start_spin)
+        self._at_start_spin = at_start_spin
+
+        at_row1.addWidget(QLabel("End %"))
+        at_end_spin = QSpinBox()
+        at_end_spin.setRange(0, 100)
+        at_end_spin.setSingleStep(5)
+        at_end_spin.valueChanged.connect(
+            lambda v: None if self._syncing else self._controller.set_aftertouch_end_pct(v)
+        )
+        at_row1.addWidget(at_end_spin)
+        self._at_end_spin = at_end_spin
+        at_row1.addStretch(1)
+        at_host_lay.addLayout(at_row1)
+
+        at_meter = _AftertouchMeter()
+        self._at_meter = at_meter
+        at_host_lay.addWidget(at_meter)
+
+        at_host_lay.addWidget(
+            _muted_note(
+                "Polyphonic/MPE Aftertouch sends live finger pressure per key. "
+                "Channel Aftertouch sends one shared pressure across the whole MIDI channel — enable it if using older or non-MPE instruments that only respond to global channel pressure."
+            )
+        )
+        at_gb_lay.addWidget(at_he_host)
+        body.addWidget(at_gb)
+
+        # --- Slide, Glide & Expression ---
+        expr_gb = QGroupBox("Slide, Glide & Expression")
+        expr_lay = QVBoxLayout(expr_gb)
+        add_reset(expr_lay, "Expression")
+
+        ex_row1 = QHBoxLayout()
+        ex_row1.addWidget(QLabel("Chord slide duration (milliseconds)"))
+        chord_slide_ms_spin = QSpinBox()
+        chord_slide_ms_spin.setRange(50, 2000)
+        chord_slide_ms_spin.setSingleStep(25)
+        chord_slide_ms_spin.setValue(300)
+        chord_slide_ms_spin.valueChanged.connect(
+            lambda v: None if self._syncing else self._controller.set_chord_slide_ms(v)
+        )
+        ex_row1.addWidget(chord_slide_ms_spin)
+        self._chord_slide_ms_spin = chord_slide_ms_spin
+        ex_row1.addStretch(1)
+        expr_lay.addLayout(ex_row1)
+        expr_lay.addWidget(
+            _muted_note(
+                "MPE Chord Slide: Bends all notes of a held or sustained chord into a newly pressed chord while the Slide key is held."
+            )
+        )
+
+        ex_row2 = QHBoxLayout()
+        ex_row2.addWidget(QLabel("Legato glide overlap grace (milliseconds)"))
+        legato_grace_spin = QSpinBox()
+        legato_grace_spin.setRange(0, 500)
+        legato_grace_spin.setSingleStep(10)
+        legato_grace_spin.setValue(100)
+        legato_grace_spin.valueChanged.connect(
+            lambda v: None if self._syncing else self._controller.set_legato_glide_grace_ms(v)
+        )
+        ex_row2.addWidget(legato_grace_spin)
+        self._legato_grace_spin = legato_grace_spin
+
+        legato_finish_chk = QCheckBox("Finish legato glide on early key release")
+        legato_finish_chk.setChecked(True)
+        legato_finish_chk.toggled.connect(
+            lambda c: None if self._syncing else self._controller.set_legato_glide_finish_on_release(c)
+        )
+        ex_row2.addWidget(legato_finish_chk)
+        self._legato_finish_chk = legato_finish_chk
+        ex_row2.addStretch(1)
+        expr_lay.addLayout(ex_row2)
+        expr_lay.addWidget(
+            _muted_note(
+                "Legato Glide: For melodic lines — hold the Glide key and each released note automatically bends into the next note you press. "
+                "Overlap grace waits briefly before spawning a second voice."
+            )
+        )
+
+        ex_row3 = QHBoxLayout()
+        ex_row3.addWidget(QLabel("Freeze CC grace (milliseconds)"))
+        freeze_grace_spin = QSpinBox()
+        freeze_grace_spin.setRange(0, 500)
+        freeze_grace_spin.setSingleStep(5)
+        freeze_grace_spin.setValue(30)
+        freeze_grace_spin.valueChanged.connect(
+            lambda v: None if self._syncing else self._controller.set_freeze_cc_grace_ms(v)
+        )
+        ex_row3.addWidget(freeze_grace_spin)
+        self._freeze_grace_spin = freeze_grace_spin
+
+        ex_row3.addWidget(QLabel("Freeze CC pickup tolerance (MIDI units)"))
+        freeze_tol_spin = QSpinBox()
+        freeze_tol_spin.setRange(0, 30)
+        freeze_tol_spin.setValue(5)
+        freeze_tol_spin.valueChanged.connect(
+            lambda v: None if self._syncing else self._controller.set_freeze_cc_pickup_tolerance(v)
+        )
+        ex_row3.addWidget(freeze_tol_spin)
+        self._freeze_tol_spin = freeze_tol_spin
+        ex_row3.addStretch(1)
+        expr_lay.addLayout(ex_row3)
+        expr_lay.addWidget(
+            _muted_note(
+                "Freeze CC: Locks active CC keys when pressed; after the grace period and releasing the key, press back within the pickup tolerance to resume."
+            )
+        )
+
+        expr_he_host = QWidget()
+        expr_he_lay = QVBoxLayout(expr_he_host)
+        expr_he_lay.setContentsMargins(0, 4, 0, 0)
+        expr_he_lay.setSpacing(6)
+        self._he_feature_hosts.append(expr_he_host)
+
+        he_row2 = QHBoxLayout()
+        he_row2.addWidget(QLabel("Continuous deadzone (Hall-Effect only)"))
+        cont_dz_spin = QDoubleSpinBox()
+        cont_dz_spin.setRange(0.0, 0.90)
+        cont_dz_spin.setSingleStep(0.02)
+        cont_dz_spin.setDecimals(2)
+        cont_dz_spin.valueChanged.connect(
+            lambda v: None if self._syncing else self._controller.set_continuous_deadzone(v)
+        )
+        he_row2.addWidget(cont_dz_spin)
+        self._cont_dz_spin = cont_dz_spin
+
+        he_row2.addWidget(QLabel("Chord slide smoothing (milliseconds, Hall-Effect only)"))
+        smooth_ms_spin = QSpinBox()
+        smooth_ms_spin.setRange(0, 100)
+        smooth_ms_spin.setSingleStep(5)
+        smooth_ms_spin.valueChanged.connect(
+            lambda v: None if self._syncing else self._controller.set_chord_slide_smooth_ms(v)
+        )
+        he_row2.addWidget(smooth_ms_spin)
+        self._smooth_ms_spin = smooth_ms_spin
+        he_row2.addStretch(1)
+        expr_he_lay.addLayout(he_row2)
+        expr_he_lay.addWidget(
+            _muted_note(
+                "Continuous deadzone sets how far you must press a continuous control key (Pitch Bend, CC, Chord Slide, or Space pedal) before it starts sending, preventing wobble. "
+                "Chord slide smoothing averages finger jitter during continuous Chord Slide (0 ms = raw unfiltered response)."
+            )
+        )
+
+        he_row3 = QHBoxLayout()
+        space_en_chk = QCheckBox("Space continuous sustain (Hall-Effect only)")
+        space_en_chk.toggled.connect(
+            lambda c: None if self._syncing else self._controller.set_space_pedal_enabled(c)
+        )
+        he_row3.addWidget(space_en_chk)
+        self._space_en_chk = space_en_chk
+
+        space_inv_chk = QCheckBox("Invert Space (Hall-Effect only)")
+        space_inv_chk.toggled.connect(
+            lambda c: None if self._syncing else self._controller.set_space_pedal_invert(c)
+        )
+        he_row3.addWidget(space_inv_chk)
+        self._space_inv_chk = space_inv_chk
+        he_row3.addStretch(1)
+        expr_he_lay.addLayout(he_row3)
+        expr_lay.addWidget(expr_he_host)
+        body.addWidget(expr_gb)
+
+        # --- Hall-Effect Hardware & RGB ---
+        he_gb = QGroupBox("Hall-Effect Hardware & RGB")
+        he_lay = QVBoxLayout(he_gb)
+        he_hdr = QHBoxLayout()
+        hall_en_chk = QCheckBox("Hall-Effect keyboard enabled")
+        hall_en_chk.toggled.connect(
+            lambda c: None if self._syncing else self._controller.set_hall_enabled(c)
+        )
+        he_hdr.addWidget(hall_en_chk)
+        self._hall_en_chk = hall_en_chk
+
+        manual_rgb_chk = QCheckBox("Manual Update KB RGB button (disable auto-flash)")
+        manual_rgb_chk.toggled.connect(
+            lambda c: None if self._syncing else self._controller.set_manual_kb_rgb(c)
+        )
+        he_hdr.addWidget(manual_rgb_chk)
+        self._manual_kb_rgb_chk = manual_rgb_chk
+        he_hdr.addStretch(1)
+        he_lay.addLayout(he_hdr)
         body.addWidget(he_gb)
 
         # --- Layout ---
@@ -1032,6 +1191,7 @@ class SettingsWindow:
         )
         body.addWidget(lay_gb)
         body.addStretch(1)
+        disable_wheel_on_inputs(win)
 
     def sync_from_snapshot(self, snap: OverlaySnapshot, *, armed: bool) -> None:
         if not self.is_open():
@@ -1074,8 +1234,17 @@ class SettingsWindow:
                     self._hall_status_lbl.setStyleSheet(f"color: {ARMED_FG}; font-weight: bold;")
             if self._hall_en_chk is not None:
                 self._hall_en_chk.setEnabled(bool(snap.hall_hardware_ready))
-            if self._he_features_host is not None:
-                self._he_features_host.setEnabled(he_active)
+            for host in self._he_feature_hosts:
+                host.setEnabled(he_active)
+
+        if self._actuation_meter is not None:
+            self._actuation_meter.set_state(
+                live_raw=int(snap.live_hall_max_raw),
+                actuation_raw=int(snap.settings_actuation_raw),
+                scale_max=int(snap.settings_hall_scale_max),
+            )
+        if self._at_meter is not None:
+            self._at_meter.set_value(int(snap.live_aftertouch_max))
 
         settings_sig = (
             snap.high_row_octave_offset,
@@ -1173,8 +1342,6 @@ class SettingsWindow:
                 self._vel_base_spin.setValue(int(snap.settings_vel_baseline))
             if not self._vel_sd_spin.hasFocus():
                 self._vel_sd_spin.setValue(float(snap.settings_vel_sd))
-            if not self._vel_corr_spin.hasFocus():
-                self._vel_corr_spin.setValue(float(snap.settings_vel_correlation))
 
             self._hall_en_chk.setChecked(bool(snap.hall_velocity))
             self._manual_kb_rgb_chk.setChecked(bool(snap.settings_manual_kb_rgb))

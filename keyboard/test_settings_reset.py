@@ -77,11 +77,14 @@ class SettingsResetTests(unittest.TestCase):
         apply_first_launch_defaults(std_ctl, hall_hardware_ready=False)
         self.assertEqual(
             [c for c in std_ctl.calls if c[0] == "set_mpe_enabled"][-1],
-            ("set_mpe_enabled", False),
+            ("set_mpe_enabled", True),
         )
-        self.assertGreaterEqual(
-            sum(1 for c in std_ctl.calls if c[0] == "reset_default_key_remaps"), 1
-        )
+        he_remaps = [c[1] for c in he_ctl.calls if c[0] == "set_key_remaps"][-1]
+        std_remaps = [c[1] for c in std_ctl.calls if c[0] == "set_key_remaps"][-1]
+        self.assertEqual(he_remaps[37].action, "chord_slide")
+        self.assertEqual(he_remaps[161].action, "legato_glide")
+        self.assertEqual(std_remaps[37].action, "legato_glide")
+        self.assertEqual(std_remaps[161].action, "chord_slide")
 
 
 if __name__ == "__main__":

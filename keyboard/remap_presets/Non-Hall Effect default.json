@@ -1,0 +1,37 @@
+{
+  "name": "Non-Hall Effect default",
+  "key_remaps": {
+    "33": {
+      "action": "pitch_bend",
+      "direction": "up",
+      "semitones_bend": 2.0,
+      "channel": null,
+      "fixed_bend": false,
+      "curve": "linear"
+    },
+    "34": {
+      "action": "pitch_bend",
+      "direction": "down",
+      "semitones_bend": 2.0,
+      "channel": null,
+      "fixed_bend": false,
+      "curve": "linear"
+    },
+    "37": {
+      "action": "legato_glide"
+    },
+    "161": {
+      "action": "chord_slide"
+    },
+    "162": {
+      "action": "octave_shift",
+      "semitones": -12,
+      "target_rows": "top"
+    },
+    "164": {
+      "action": "octave_shift",
+      "semitones": -24,
+      "target_rows": "top"
+    }
+  }
+}

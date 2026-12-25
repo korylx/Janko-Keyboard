@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import sys
 from pathlib import Path
 
 from key_remaps import (
@@ -19,7 +21,7 @@ from key_remaps import (
     parse_key_remaps_config,
 )
 
-BUILTIN_PRESET_DEFAULT = "Default"
+BUILTIN_PRESET_DEFAULT = "Non-Hall Effect default"
 BUILTIN_PRESET_HE = "Hall-Effect Default"
 BUILTIN_PRESET_CHORD_SLIDE = "Legato chord MPE slide"
 BUILTIN_PRESET_NAMES: tuple[str, ...] = (
@@ -66,30 +68,56 @@ def _presets_root(presets_dir: Path | None) -> Path:
     return DEFAULT_PRESETS_DIR if presets_dir is None else Path(presets_dir)
 
 
+def _user_presets_root(presets_dir: Path | None) -> Path:
+    if presets_dir is not None:
+        return Path(presets_dir)
+    if getattr(sys, "frozen", False):
+        return (
+            Path(os.environ.get("APPDATA") or str(Path.home()))
+            / "LinearQwertyMidi"
+            / "remap_presets"
+        )
+    return DEFAULT_PRESETS_DIR
+
+
+def _search_roots(presets_dir: Path | None) -> list[Path]:
+    if presets_dir is not None:
+        return [Path(presets_dir)]
+    user_root = _user_presets_root(None)
+    if user_root == DEFAULT_PRESETS_DIR:
+        return [DEFAULT_PRESETS_DIR]
+    return [user_root, DEFAULT_PRESETS_DIR]
+
+
 def list_remap_preset_names(presets_dir: Path | None = None) -> list[str]:
-    """List built-in presets followed by saved JSON presets in ``presets_dir``."""
+    """List built-in presets followed by saved JSON presets."""
     names = list(BUILTIN_PRESET_NAMES)
-    root = _presets_root(presets_dir)
-    if not root.is_dir():
-        return names
     user_names: list[str] = []
-    for path in sorted(root.glob("*.json"), key=lambda p: p.stem.lower()):
-        display = path.stem
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(data, dict) and isinstance(data.get("name"), str) and data["name"].strip():
-                display = data["name"].strip()
-        except Exception:
-            pass
-        if display not in names and display not in user_names:
-            user_names.append(display)
+    for root in _search_roots(presets_dir):
+        if not root.is_dir():
+            continue
+        for path in sorted(root.glob("*.json"), key=lambda p: p.stem.lower()):
+            display = path.stem
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                if (
+                    isinstance(data, dict)
+                    and isinstance(data.get("name"), str)
+                    and data["name"].strip()
+                ):
+                    display = data["name"].strip()
+            except Exception:
+                pass
+            if display not in names and display not in user_names:
+                user_names.append(display)
     return names + user_names
 
 
 def load_remap_preset(name: str, presets_dir: Path | None = None) -> dict[int, KeyRemap]:
     """Load a saved or built-in preset by display name (saved overrides built-in)."""
-    root = _presets_root(presets_dir)
-    if root.is_dir():
+    for root in _search_roots(presets_dir):
+        if not root.is_dir():
+            continue
         for path in sorted(root.glob("*.json")):
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
@@ -114,11 +142,11 @@ def save_remap_preset(
     remaps: dict[int, KeyRemap],
     presets_dir: Path | None = None,
 ) -> Path:
-    """Save ``remaps`` as a named JSON preset in ``presets_dir``."""
+    """Save ``remaps`` as a named JSON preset."""
     clean = name.strip()
     if not clean:
         raise ValueError("Preset name cannot be empty")
-    root = _presets_root(presets_dir)
+    root = _user_presets_root(presets_dir)
     root.mkdir(parents=True, exist_ok=True)
     path = root / f"{_safe_filename(clean)}.json"
     payload = {

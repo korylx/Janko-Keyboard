@@ -20,8 +20,11 @@ a = Analysis(
     pathex=[str(_keyboard)],
     binaries=[],
     datas=[
-        (str(_keyboard / "config.json"), "."),
+        (str(_packaging / "ship" / "config.json"), "."),
         (str(_keyboard / "remap_presets"), "remap_presets"),
+        (str(_keyboard / "docs" / "ableton_midi_settings.png"), "docs"),
+        (str(_keyboard / "docs" / "ableton_options_settings.png"), "docs"),
+        (str(_keyboard / "docs" / "loopmidi_create_port.png"), "docs"),
         (str(_keyboard / "checkmark.svg"), "."),
         (str(_keyboard / "arrow_up.svg"), "."),
         (str(_keyboard / "arrow_down.svg"), "."),

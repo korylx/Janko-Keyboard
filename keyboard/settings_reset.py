@@ -8,7 +8,7 @@ from typing import Any
 SETTINGS_DEFAULTS: dict[str, dict[str, Any]] = {
     "MIDI": {
         "port": "loopMIDI Port", "channel": 0, "dual_channel": True,
-        "high_rows": 1, "space_both": True, "mpe": False,
+        "high_rows": 1, "space_both": True, "mpe": True,
     },
     "Window": {"always_on_top": True, "start_armed": True, "sharps_as_flats": True},
     "Expression": {
@@ -18,10 +18,10 @@ SETTINGS_DEFAULTS: dict[str, dict[str, Any]] = {
         "freeze_cc_grace_ms": 300, "freeze_cc_pickup_tolerance": 10,
         "continuous_deadzone": 0.1,
         "space_enabled": True, "space_invert": False,
-        "hall_enabled": True,
+        "hall_enabled": True, "manual_kb_rgb": False,
     },
     "Non-HE Velocity": {
-        "mode": "humanize", "baseline": 80, "sd": 0.0, "correlation": 0.25,
+        "mode": "humanize", "baseline": 80, "sd": 12.0, "correlation": 0.25,
     },
     "Layout": {"high_octave": 0, "low_octave": 0},
     "Remap keys": {},
@@ -82,6 +82,7 @@ def apply_settings_reset(controller: Any, panel: str | None = None) -> tuple[str
             controller.set_space_pedal_enabled(d["space_enabled"])
             controller.set_space_pedal_invert(d["space_invert"])
             controller.set_hall_enabled(d["hall_enabled"])
+            controller.set_manual_kb_rgb(d["manual_kb_rgb"])
         elif name == "Non-HE Velocity":
             controller.set_non_he_velocity_settings(
                 mode=d["mode"],
@@ -110,24 +111,27 @@ def apply_settings_reset(controller: Any, panel: str | None = None) -> tuple[str
 def apply_first_launch_defaults(
     controller: Any, *, hall_hardware_ready: bool
 ) -> None:
-    """Apply default settings on first launch, choosing HE Expressive or Non-HE preset."""
+    """Apply default settings on first launch, choosing HE or Non-HE preset."""
     apply_settings_reset(controller)
-    if hall_hardware_ready:
-        controller.set_mpe_enabled(True)
-        try:
-            from remap_presets import (
-                BUILTIN_PRESET_HE,
-                builtin_presets,
-                load_remap_preset,
-            )
+    controller.set_mpe_enabled(True)
+    try:
+        from remap_presets import (
+            BUILTIN_PRESET_DEFAULT,
+            BUILTIN_PRESET_HE,
+            builtin_presets,
+            load_remap_preset,
+        )
 
+        if hall_hardware_ready:
             try:
-                remaps = load_remap_preset("Hall-Effect Expressive")
+                remaps = load_remap_preset("Hall-Effect Default")
             except Exception:
                 remaps = builtin_presets()[BUILTIN_PRESET_HE]
-            controller.set_key_remaps(remaps)
-        except Exception:
-            pass
-    else:
-        controller.set_mpe_enabled(False)
+        else:
+            try:
+                remaps = load_remap_preset("Non-Hall Effect default")
+            except Exception:
+                remaps = builtin_presets()[BUILTIN_PRESET_DEFAULT]
+        controller.set_key_remaps(remaps)
+    except Exception:
         controller.reset_default_key_remaps()

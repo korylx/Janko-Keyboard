@@ -2271,6 +2271,11 @@ class KeyboardController:
             self._config_ref["start_armed"] = bool(enabled)
             self._persist_config()
 
+    def set_armed(self, armed: bool) -> None:
+        want = bool(armed)
+        if self.enabled != want:
+            self._toggle()
+
     def settings_stroke_max_ms(self) -> float:
         return float(self._strike_curve.estimator.stroke_max_ms)
 
@@ -3618,6 +3623,12 @@ class KeyboardController:
                 remap_upper_semitones=self._remap_octave_semitones(top=True),
                 remap_lower_semitones=self._remap_octave_semitones(top=False),
                 continuous_deadzone=float(self._continuous_deadzone),
+                live_hall_max_raw=(
+                    int(self._hall_analog.max_live_raw())
+                    if self._hall_analog is not None
+                    else 0
+                ),
+                live_aftertouch_max=max(self._last_aftertouch.values(), default=0),
             )
 
     def _overlay_cc_number(self, vk: int) -> int | None:

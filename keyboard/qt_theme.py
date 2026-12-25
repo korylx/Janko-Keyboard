@@ -223,6 +223,20 @@ def set_no_activate(widget: Any) -> None:
             GWL_EXSTYLE,
             (style & ~WS_EX_TOOLWINDOW) | WS_EX_APPWINDOW | WS_EX_NOACTIVATE,
         )
+        SWP_NOSIZE = 0x0001
+        SWP_NOMOVE = 0x0002
+        SWP_NOZORDER = 0x0004
+        SWP_NOACTIVATE = 0x0010
+        SWP_FRAMECHANGED = 0x0020
+        u32.SetWindowPos(
+            hwnd,
+            0,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        )
     except Exception:
         pass
 
@@ -253,3 +267,24 @@ def move_window_on_screen(widget: Any, x: int | None, y: int | None) -> None:
             widget.move(int(x), int(y))
         except Exception:
             pass
+
+
+def disable_wheel_on_inputs(root_widget: Any) -> None:
+    """Ignore mouse wheel events on spinboxes and comboboxes so scrolling never edits values."""
+    try:
+        from PySide6.QtCore import QEvent, QObject
+        from PySide6.QtWidgets import QComboBox, QDoubleSpinBox, QSpinBox
+
+        class _NoWheelFilter(QObject):
+            def eventFilter(self, obj: Any, event: Any) -> bool:
+                if event.type() == QEvent.Type.Wheel:
+                    event.ignore()
+                    return True
+                return False
+
+        flt = _NoWheelFilter(root_widget)
+        for cls in (QSpinBox, QDoubleSpinBox, QComboBox):
+            for child in root_widget.findChildren(cls):
+                child.installEventFilter(flt)
+    except Exception:
+        pass

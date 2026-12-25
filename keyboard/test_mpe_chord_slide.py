@@ -46,7 +46,8 @@ class RemapAndPresetsTests(unittest.TestCase):
             legato = load_remap_preset(BUILTIN_PRESET_CHORD_SLIDE, pdir)
             self.assertEqual(legato[VK_RSHIFT], KeyRemap(action="chord_slide"))
             default = load_remap_preset(BUILTIN_PRESET_DEFAULT, pdir)
-            self.assertNotIn(VK_RSHIFT, default)
+            self.assertEqual(default[VK_RSHIFT], KeyRemap(action="chord_slide"))
+            self.assertEqual(default[37], KeyRemap(action="legato_glide"))
 
             custom = {0x41: KeyRemap(action="chord_slide")}
             save_remap_preset("My Slide", custom, pdir)

@@ -56,8 +56,8 @@ if not exist "dist\LinearQwertyMidi\LinearQwertyMidi.exe" (
   echo ERROR: Expected exe not found under dist\LinearQwertyMidi
   goto :fail
 )
-copy /Y "config.json" "dist\LinearQwertyMidi\config.json" >nul
-echo Placed config.json next to the exe for editing.
+copy /Y "packaging\ship\config.json" "dist\LinearQwertyMidi\config.json" >nul
+echo Placed clean default config.json next to the exe.
 
 py -3 packaging\verify_dist.py dist\LinearQwertyMidi
 if errorlevel 1 goto :fail
