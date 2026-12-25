@@ -143,7 +143,7 @@
   },
   "overlay": {
     "enabled": true,
-    "always_on_top": true,
+    "always_on_top": false,
     "sharps_as_flats": true,
     "high_row_octave_offset": 0,
     "lower_row_octave_offset": 0,

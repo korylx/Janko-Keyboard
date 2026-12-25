@@ -35,12 +35,15 @@ def ensure_midi_port_or_prompt(cfg: dict[str, Any], config_path: Path) -> bool:
     """Verify the configured MIDI output port exists; prompt interactively if missing."""
     from midi_out import find_device_id, list_outputs
 
-    want_port = str(cfg.get("port", "loopMIDI Port"))
-    try:
-        find_device_id(want_port)
-        return True
-    except RuntimeError:
-        pass
+    want_port = str(cfg.get("port", "loopMIDI Port")).strip() or "loopMIDI Port"
+    if "microsoft" not in want_port.lower():
+        try:
+            find_device_id(want_port)
+            return True
+        except RuntimeError:
+            pass
+    else:
+        want_port = "loopMIDI Port"
 
     from PySide6.QtCore import Qt, QUrl
     from PySide6.QtGui import QDesktopServices, QPixmap
@@ -127,7 +130,7 @@ def ensure_midi_port_or_prompt(cfg: dict[str, Any], config_path: Path) -> bool:
             status_lbl.setStyleSheet(f"color: {DISARMED_FG};")
             cont_btn.setEnabled(False)
             return
-        names = [name for _, name in devices]
+        names = [name for _, name in devices if "microsoft" not in name.lower()]
         port_box.addItems(names)
         idx = next(
             (i for i, n in enumerate(names) if n.lower() == want_port.lower()),
@@ -139,18 +142,17 @@ def ensure_midi_port_or_prompt(cfg: dict[str, Any], config_path: Path) -> bool:
             status_lbl.setStyleSheet(f"color: {ARMED_FG}; font-weight: bold;")
             cont_btn.setEnabled(True)
         elif names:
-            non_ms = next(
-                (i for i, n in enumerate(names) if "microsoft" not in n.lower()),
-                0,
-            )
-            port_box.setCurrentIndex(non_ms)
+            port_box.setCurrentIndex(0)
             status_lbl.setText(
-                f"'{want_port}' not found yet. You can create it in loopMIDI and click Re-check, or select a port above."
+                f"'{want_port}' not found yet. You can create it in loopMIDI and click Re-check, or select one of the ports above."
             )
             status_lbl.setStyleSheet(f"color: {WARN_FG};")
             cont_btn.setEnabled(True)
         else:
-            status_lbl.setText("No MIDI output ports found.")
+            status_lbl.setText(
+                "No virtual MIDI ports found yet (Microsoft GS Wavetable Synth cannot route to a DAW). "
+                "Install loopMIDI, click '+' to create 'loopMIDI Port', then click Re-check ports."
+            )
             status_lbl.setStyleSheet(f"color: {DISARMED_FG};")
             cont_btn.setEnabled(False)
 

@@ -30,7 +30,7 @@ class SettingsResetTests(unittest.TestCase):
         self.assertEqual(
             controller.calls,
             [
-                ("set_overlay_always_on_top", True),
+                ("set_overlay_always_on_top", False),
                 ("set_start_armed_pref", True),
                 ("set_sharps_as_flats", True),
             ],

@@ -10,7 +10,7 @@ SETTINGS_DEFAULTS: dict[str, dict[str, Any]] = {
         "port": "loopMIDI Port", "channel": 0, "dual_channel": True,
         "high_rows": 1, "space_both": True, "mpe": True,
     },
-    "Window": {"always_on_top": True, "start_armed": True, "sharps_as_flats": True},
+    "Window": {"always_on_top": False, "start_armed": True, "sharps_as_flats": True},
     "Expression": {
         "aftertouch": True, "channel_at": False, "deadzone": 0.4, "at_start_pct": 20, "at_end_pct": 100,
         "chord_slide_ms": 100, "chord_slide_smooth_ms": 0, "legato_glide_grace_ms": 200,
