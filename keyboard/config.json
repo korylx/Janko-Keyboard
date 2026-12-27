@@ -10,9 +10,9 @@
   "channel": 0,
   "dual_channel": true,
   "mpe": true,
-  "chord_slide_ms": 500,
-  "chord_slide_smooth_ms": 100,
-  "mpe_pb_range": 48,
+  "chord_slide_ms": 150,
+  "chord_slide_smooth_ms": 15,
+  "mpe_pb_range": 48.0,
   "channel_high_rows": 1,
   "space_sustain_both": true,
   "mouse_cc_y": null,
@@ -133,7 +133,7 @@
   },
   "aftertouch": {
     "enabled": true,
-    "channel_at": false,
+    "channel_at": true,
     "min_change": 2,
     "deadzone": 0.4,
     "deadzone_raw": null,
@@ -158,19 +158,19 @@
     "sharps_as_flats": true,
     "high_row_octave_offset": 0,
     "lower_row_octave_offset": 0,
-    "settings_x": 1283,
-    "settings_y": 589,
+    "settings_x": 1972,
+    "settings_y": 568,
     "settings_width": 920,
     "settings_height": 680,
-    "x": 254,
-    "y": 235,
+    "x": 27,
+    "y": 654,
     "width": 980,
-    "height": 513
+    "height": 380
   },
   "scale_light": {
     "enabled": true,
     "mode": "lydian",
-    "tonic": "C",
+    "tonic": "B",
     "debounce_ms": 400,
     "flash_cooldown_ms": 10000,
     "flash_page_gap_ms": 100,
@@ -215,25 +215,67 @@
       "curve": "linear"
     },
     "37": {
-      "action": "legato_glide"
-    },
-    "161": {
       "action": "chord_slide"
     },
-    "162": {
-      "action": "octave_shift",
-      "semitones": -12,
-      "target_rows": "top"
+    "46": {
+      "action": "freeze_cc"
     },
-    "164": {
-      "action": "octave_shift",
-      "semitones": -24,
-      "target_rows": "top"
+    "118": {
+      "action": "cc",
+      "cc": 13,
+      "channel": null,
+      "invert": false,
+      "curve": "linear"
+    },
+    "119": {
+      "action": "cc",
+      "cc": 14,
+      "channel": null,
+      "invert": false,
+      "curve": "linear"
+    },
+    "120": {
+      "action": "cc",
+      "cc": 16,
+      "channel": null,
+      "invert": false,
+      "curve": "linear"
+    },
+    "121": {
+      "action": "cc",
+      "cc": 17,
+      "channel": null,
+      "invert": false,
+      "curve": "linear"
+    },
+    "122": {
+      "action": "cc",
+      "cc": 12,
+      "channel": null,
+      "invert": false,
+      "curve": "linear"
+    },
+    "123": {
+      "action": "cc",
+      "cc": 15,
+      "channel": null,
+      "invert": false,
+      "curve": "linear"
+    },
+    "161": {
+      "action": "legato_glide"
+    },
+    "163": {
+      "action": "cc",
+      "cc": 1,
+      "channel": null,
+      "invert": false,
+      "curve": "linear"
     }
   },
   "freeze_cc_grace_ms": 300,
   "legato_glide_finish_on_release": true,
   "legato_glide_grace_ms": 200,
   "freeze_cc_pickup_tolerance": 10,
-  "transpose": 0
+  "transpose": 11
 }

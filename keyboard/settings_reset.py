@@ -8,7 +8,7 @@ from typing import Any
 SETTINGS_DEFAULTS: dict[str, dict[str, Any]] = {
     "MIDI": {
         "port": "loopMIDI Port", "channel": 0, "dual_channel": True,
-        "high_rows": 1, "space_both": True, "mpe": True,
+        "high_rows": 1, "space_both": True, "mpe": True, "mpe_pb_range": 48,
     },
     "Window": {"always_on_top": False, "start_armed": True, "sharps_as_flats": True},
     "Expression": {
@@ -60,6 +60,7 @@ def apply_settings_reset(controller: Any, panel: str | None = None) -> tuple[str
             controller.set_channel_high_rows(d["high_rows"])
             controller.set_space_sustain_both(d["space_both"])
             controller.set_mpe_enabled(d["mpe"])
+            controller.set_mpe_pb_range(d["mpe_pb_range"])
         elif name == "Window":
             controller.set_overlay_always_on_top(d["always_on_top"])
             controller.set_start_armed_pref(d["start_armed"])

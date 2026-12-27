@@ -187,6 +187,7 @@ class OverlaySnapshot:
     settings_midi_channel: int = 0
     settings_dual_channel: bool = True
     settings_mpe: bool = False
+    settings_mpe_pb_range: float = 48.0
     settings_channel_high_rows: int = 1
     settings_space_sustain_both: bool = True
     settings_actuation_raw: int = 150

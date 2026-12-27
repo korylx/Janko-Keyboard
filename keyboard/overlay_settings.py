@@ -370,6 +370,7 @@ class SettingsWindow:
         self._dual_ch_chk: Any = None
         self._space_both_chk: Any = None
         self._mpe_chk: Any = None
+        self._mpe_pb_range_spin: Any = None
         self._topmost_chk: Any = None
         self._start_armed_chk: Any = None
         self._sharps_flats_chk: Any = None
@@ -655,6 +656,16 @@ class SettingsWindow:
         )
         ch_row2.addWidget(mpe_chk)
         self._mpe_chk = mpe_chk
+
+        ch_row2.addWidget(QLabel("MPE bend range (± semitones)"))
+        mpe_pb_spin = QSpinBox()
+        mpe_pb_spin.setRange(1, 96)
+        mpe_pb_spin.setValue(48)
+        mpe_pb_spin.valueChanged.connect(
+            lambda v: None if self._syncing else self._controller.set_mpe_pb_range(float(v))
+        )
+        ch_row2.addWidget(mpe_pb_spin)
+        self._mpe_pb_range_spin = mpe_pb_spin
         ch_row.addStretch(1)
         ch_row2.addStretch(1)
         midi_lay.addLayout(ch_row)
@@ -1255,6 +1266,7 @@ class SettingsWindow:
             snap.settings_dual_channel,
             snap.settings_space_sustain_both,
             snap.settings_mpe,
+            snap.settings_mpe_pb_range,
             snap.settings_overlay_always_on_top,
             snap.settings_start_armed,
             snap.settings_sharps_as_flats,
@@ -1323,6 +1335,8 @@ class SettingsWindow:
             self._dual_ch_chk.setChecked(bool(snap.settings_dual_channel))
             self._space_both_chk.setChecked(bool(snap.settings_space_sustain_both))
             self._mpe_chk.setChecked(bool(snap.settings_mpe))
+            if not self._mpe_pb_range_spin.hasFocus():
+                self._mpe_pb_range_spin.setValue(int(round(snap.settings_mpe_pb_range)))
             self._topmost_chk.setChecked(bool(snap.settings_overlay_always_on_top))
             self._start_armed_chk.setChecked(bool(snap.settings_start_armed))
             self._sharps_flats_chk.setChecked(bool(snap.settings_sharps_as_flats))

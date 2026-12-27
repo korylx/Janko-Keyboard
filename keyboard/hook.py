@@ -2159,6 +2159,14 @@ class KeyboardController:
             self._config_ref["mpe"] = val
             self._persist_config()
 
+    def set_mpe_pb_range(self, semitones: float) -> None:
+        val = max(1.0, min(96.0, float(semitones)))
+        with self._lock:
+            self._mpe_pb_range = val
+        if self._config_ref is not None:
+            self._config_ref["mpe_pb_range"] = val
+            self._persist_config()
+
     def set_midi_channel(self, channel: int) -> None:
         ch = max(0, min(15, int(channel)))
         with self._lock:
@@ -3588,6 +3596,7 @@ class KeyboardController:
                 settings_midi_channel=int(self.midi.channel),
                 settings_dual_channel=bool(self.dual_channel),
                 settings_mpe=bool(self.mpe),
+                settings_mpe_pb_range=float(self._mpe_pb_range),
                 settings_channel_high_rows=int(self.channel_high_rows),
                 settings_space_sustain_both=bool(self.space_sustain_both),
                 settings_actuation_raw=int(self._hall_actuation_raw),
