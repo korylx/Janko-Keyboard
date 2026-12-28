@@ -154,8 +154,17 @@ def _run_gui(cfg: dict, *, keep_console: bool = False, log_file: str = "") -> in
 def main(argv: list[str] | None = None) -> int:
     if sys.platform != "win32":
         print(
-            "This program uses a Windows keyboard hook and WinMM MIDI.\n"
+            "This program uses a Windows keyboard hook and Windows MIDI Services.\n"
             "Run it with Windows Python (py -3 main.py), not from WSL.",
+            file=sys.stderr,
+        )
+        return 1
+
+    from midi_out import windows_build_supported
+
+    if not windows_build_supported():
+        print(
+            "Linear QWERTY MIDI requires 64-bit Windows 11 25H2 or later.",
             file=sys.stderr,
         )
         return 1

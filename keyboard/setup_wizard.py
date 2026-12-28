@@ -1,4 +1,4 @@
-"""Unified 3-step interactive setup guide and loopMIDI port check (PySide6)."""
+"""Unified 3-step interactive setup guide and Windows MIDI Services check (PySide6)."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from midi_out import VIRTUAL_PORT_NAME, canonical_port_name
 from qt_theme import (
     ACTION_FG,
     ARMED_FG,
@@ -13,11 +14,8 @@ from qt_theme import (
     DISARMED_FG,
     MUTED_FG,
     STATUS_FG,
-    WARN_FG,
     set_dark_title_bar,
 )
-
-LOOPMIDI_URL = "https://www.tobias-erichsen.de/software/loopmidi.html"
 
 
 def _doc_image_path(filename: str) -> Path | None:
@@ -31,39 +29,47 @@ def _doc_image_path(filename: str) -> Path | None:
     return None
 
 
-def _available_virtual_ports() -> list[str]:
+def _available_ports() -> list[str]:
     from midi_out import list_outputs
 
-    return [name for _, name in list_outputs() if "microsoft" not in name.lower()]
+    return [name for _, name in list_outputs()]
+
+
+def _midi_ready_error() -> str | None:
+    from midi_out import probe_windows_midi_services
+
+    try:
+        probe_windows_midi_services()
+    except RuntimeError as exc:
+        return str(exc)
+    return None
+
+
+def _write_cfg(cfg: dict[str, Any] | None, config_path: Path | None) -> None:
+    if cfg is None or config_path is None:
+        return
+    try:
+        config_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+    except OSError:
+        pass
 
 
 def ensure_midi_port_or_prompt(
     cfg: dict[str, Any], config_path: Path
 ) -> tuple[bool, str | None]:
-    """Ensure a valid non-Microsoft MIDI port exists; run unified Setup Guide if missing.
+    """Ensure Windows MIDI Services can publish the app device; run Setup Guide if needed.
 
     Returns ``(ok_to_launch, wizard_outcome)`` where ``wizard_outcome`` is
-    ``None`` if the port already existed, or ``"arm"`` / ``"disarmed"`` if
+    ``None`` if MIDI was already ready, or ``"arm"`` / ``"disarmed"`` if
     the unified 3-step wizard already ran pre-launch.
     """
-    from midi_out import find_device_id
+    want_port = canonical_port_name(cfg.get("port"))
+    if cfg.get("port") != want_port:
+        cfg["port"] = want_port
+        _write_cfg(cfg, config_path)
 
-    want_port = str(cfg.get("port", "loopMIDI Port")).strip() or "loopMIDI Port"
-    if "microsoft" in want_port.lower():
-        want_port = "loopMIDI Port"
-    try:
-        find_device_id(want_port)
-        if cfg.get("port") != want_port:
-            cfg["port"] = want_port
-            try:
-                config_path.write_text(
-                    json.dumps(cfg, indent=2) + "\n", encoding="utf-8"
-                )
-            except OSError:
-                pass
+    if _midi_ready_error() is None:
         return (True, None)
-    except RuntimeError:
-        pass
 
     from PySide6.QtWidgets import QApplication
 
@@ -95,8 +101,8 @@ def show_setup_wizard(
 
     Returns ``"arm"``, ``"disarmed"``, ``"done"``, or ``"quit"``.
     """
-    from PySide6.QtCore import Qt, QUrl
-    from PySide6.QtGui import QDesktopServices, QPixmap
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QPixmap
     from PySide6.QtWidgets import (
         QComboBox,
         QDialog,
@@ -123,32 +129,24 @@ def show_setup_wizard(
 
     port_ready = {"v": not require_port}
 
-    # --- Step 1: loopMIDI & Port ---
+    # --- Step 1: Windows MIDI Services virtual device ---
     p1 = QWidget()
     p1_lay = QVBoxLayout(p1)
     p1_lay.setSpacing(8)
-    p1_title = QLabel("Step 1 of 3 — Virtual MIDI Port (loopMIDI)")
+    p1_title = QLabel("Step 1 of 3 — MIDI device")
     p1_title.setStyleSheet("font-weight: bold; font-size: 10.5pt;")
     p1_lay.addWidget(p1_title)
     p1_desc = QLabel(
-        "1. Download and install loopMIDI.\n"
-        "2. Open loopMIDI and click '+' to create 'loopMIDI Port', then you can close loopMIDI with 'X' (it stays running in the system tray).\n"
-        "3. Click 'Re-check' below (if you just installed loopMIDI and it does not appear yet, close and relaunch this app)."
+        "This app publishes its own MIDI device named "
+        f"'{VIRTUAL_PORT_NAME}'. No separate MIDI cable or loopback install is needed.\n"
+        "1. Use 64-bit Windows 11 25H2 or later, with Windows Update current.\n"
+        "2. Leave Windows MIDI in the normal Windows MIDI Services mode "
+        "(not Legacy MIDI mode).\n"
+        "3. Click 'Re-check' below. The device appears in your DAW while this app is running."
     )
     p1_desc.setWordWrap(True)
     p1_desc.setStyleSheet(f"color: {STATUS_FG};")
     p1_lay.addWidget(p1_desc)
-
-    lm_img = _doc_image_path("loopmidi_create_port.png")
-    if lm_img is not None:
-        pix = QPixmap(str(lm_img))
-        if not pix.isNull():
-            lm_lbl = QLabel()
-            lm_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            lm_lbl.setPixmap(
-                pix.scaledToWidth(420, Qt.TransformationMode.SmoothTransformation)
-            )
-            p1_lay.addWidget(lm_lbl)
 
     p1_port_row = QHBoxLayout()
     p1_port_row.addWidget(QLabel("Port:"))
@@ -157,9 +155,6 @@ def show_setup_wizard(
     p1_port_row.addWidget(p1_port_box, stretch=1)
     p1_recheck = QPushButton("Re-check")
     p1_port_row.addWidget(p1_recheck)
-    p1_dl = QPushButton("Download loopMIDI")
-    p1_dl.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(LOOPMIDI_URL)))
-    p1_port_row.addWidget(p1_dl)
     p1_lay.addLayout(p1_port_row)
 
     p1_status = QLabel("")
@@ -176,7 +171,8 @@ def show_setup_wizard(
     p2_lay.addWidget(p2_title)
     p2_desc = QLabel(
         "1. Open your DAW settings: Options → Settings… (Ctrl+,) → Link, Tempo & MIDI → Input Ports.\n"
-        "2. Find 'loopMIDI Port' and enable Track, Remote, and MPE (MPE is required for Slide, Glide, and per-key Aftertouch).\n"
+        f"2. Find '{VIRTUAL_PORT_NAME}' and enable Track, Remote, and MPE "
+        "(MPE is required for Slide, Glide, and per-key Aftertouch).\n"
         "3. Some instruments/plugins may also require enabling MPE in their own settings."
     )
     p2_desc.setWordWrap(True)
@@ -185,7 +181,6 @@ def show_setup_wizard(
 
     for img_name, width in (
         ("ableton_options_settings.png", 360),
-        ("ableton_midi_settings.png", 420),
     ):
         img_path = _doc_image_path(img_name)
         if img_path is not None:
@@ -289,6 +284,7 @@ def show_setup_wizard(
         finish_btn.setVisible(idx == 2)
 
     def _save_selected_port(chosen: str) -> None:
+        chosen = canonical_port_name(chosen)
         if not chosen:
             return
         if controller is not None:
@@ -298,49 +294,44 @@ def show_setup_wizard(
                 pass
         elif cfg is not None:
             cfg["port"] = chosen
-            if config_path is not None:
-                try:
-                    config_path.write_text(
-                        json.dumps(cfg, indent=2) + "\n", encoding="utf-8"
-                    )
-                except OSError:
-                    pass
+            _write_cfg(cfg, config_path)
 
     def refresh_p1() -> None:
         p1_port_box.blockSignals(True)
         try:
             p1_port_box.clear()
             try:
-                names = _available_virtual_ports()
+                names = _available_ports()
             except Exception:
-                names = []
+                names = [VIRTUAL_PORT_NAME]
+            if VIRTUAL_PORT_NAME not in names:
+                names.insert(0, VIRTUAL_PORT_NAME)
             p1_port_box.addItems(names)
             if controller is not None:
-                cur = str(controller.overlay_snapshot().settings_midi_port or "loopMIDI Port")
+                cur = canonical_port_name(
+                    controller.overlay_snapshot().settings_midi_port
+                )
             else:
-                cur = str((cfg or {}).get("port") or "loopMIDI Port")
-            if "microsoft" in cur.lower():
-                cur = "loopMIDI Port"
+                cur = canonical_port_name((cfg or {}).get("port"))
 
             idx = next((i for i, n in enumerate(names) if n.lower() == cur.lower()), -1)
-            if idx >= 0:
-                p1_port_box.setCurrentIndex(idx)
-                p1_status.setText(f"Connected to '{names[idx]}' — ready!")
+            midi_error = _midi_ready_error()
+            if midi_error is None:
+                if idx >= 0:
+                    p1_port_box.setCurrentIndex(idx)
+                else:
+                    p1_port_box.setCurrentIndex(0)
+                    _save_selected_port(names[0])
+                chosen = p1_port_box.currentText() or VIRTUAL_PORT_NAME
+                p1_status.setText(
+                    f"Windows MIDI Services is ready. Output: '{chosen}'."
+                )
                 p1_status.setStyleSheet(f"color: {ARMED_FG}; font-weight: bold;")
                 port_ready["v"] = True
-            elif names:
-                p1_port_box.setCurrentIndex(0)
-                _save_selected_port(names[0])
-                p1_status.setText(
-                    f"'{cur}' not found; selected '{names[0]}'. Or create 'loopMIDI Port' in loopMIDI and click Re-check."
-                )
-                p1_status.setStyleSheet(f"color: {WARN_FG};")
-                port_ready["v"] = True
             else:
-                p1_status.setText(
-                    "No virtual MIDI ports found yet (Microsoft GS Wavetable Synth cannot route to a DAW). "
-                    "Install loopMIDI, click '+' to create 'loopMIDI Port', then click Re-check."
-                )
+                if idx >= 0:
+                    p1_port_box.setCurrentIndex(idx)
+                p1_status.setText(midi_error)
                 p1_status.setStyleSheet(f"color: {DISARMED_FG};")
                 port_ready["v"] = False
         finally:

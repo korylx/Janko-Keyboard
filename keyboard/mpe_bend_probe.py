@@ -2,7 +2,7 @@
 
 Usage (from Windows Python in the keyboard folder):
     python mpe_bend_probe.py
-    python mpe_bend_probe.py --port "loopMIDI Port" --range 48
+    python mpe_bend_probe.py --port "Linear QWERTY MIDI" --range 48
     python mpe_bend_probe.py --rpn   # also send RPN 0 pitch-bend sensitivity
 """
 
@@ -14,7 +14,7 @@ import sys
 import time
 from pathlib import Path
 
-from midi_out import MidiOut
+from midi_out import MidiOut, canonical_port_name
 
 
 def semitones_to_pb(semitones: float, pb_range: float = 48.0) -> int:
@@ -40,10 +40,10 @@ def load_default_port() -> str:
             data = json.loads(cfg_path.read_text(encoding="utf-8"))
             port = str(data.get("port", "")).strip()
             if port:
-                return port
+                return canonical_port_name(port)
         except Exception:
             pass
-    return "loopMIDI Port"
+    return canonical_port_name(None)
 
 
 def run_probe(port: str, pb_range: float, send_rpn: bool) -> None:
@@ -146,7 +146,7 @@ def main() -> int:
     parser.add_argument("--rpn", action="store_true", help="Send RPN 00 00 pitch bend sensitivity")
     args = parser.parse_args()
     if sys.platform != "win32":
-        print("Run this probe from Windows Python (midi_out requires winmm).", file=sys.stderr)
+        print("Run this probe from Windows Python (midi_out requires Windows MIDI Services).", file=sys.stderr)
         return 1
     print(f"Opening MIDI port: {args.port!r} (MPE +/-{args.range} st)")
     run_probe(args.port, args.range, args.rpn)

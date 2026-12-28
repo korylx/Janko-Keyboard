@@ -1,6 +1,6 @@
 {
   "first_run_initialized": false,
-  "port": "loopMIDI Port",
+  "port": "Linear QWERTY MIDI",
   "root_note": 46,
   "bottom_rows_semitones": 2,
   "layout": "extended_janko",

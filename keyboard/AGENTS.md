@@ -4,10 +4,10 @@ Context for AI agents working on this tree. **User-facing** setup and key maps l
 
 ## What this is
 
-- **Windows-only** Python app: low-level keyboard/mouse hooks + optional hall-effect analog → **loopMIDI**.
+- **Windows-only** Python app: low-level keyboard/mouse hooks + optional hall-effect analog → **Linear QWERTY MIDI** (Windows MIDI Services virtual device). Requires 64-bit Windows 11 25H2 or later. No loopMIDI or other loopback install.
 - **Not runnable in WSL** for real behavior (`main.py` exits on non-`win32`). Unit tests for pure logic run on Linux/macOS.
-- **Run (GUI):** `run.bat` or `py -3 main.py` from this folder (one Tk window). **Dev console:** `py -3 main.py --console` (status lines in terminal). Config: `config.json` beside `main.py` / the built `.exe` (shipped layout: `extended_janko`).
-- **Build (Windows):** `packaging\build.bat` runs `test_packaging_imports`, PyInstaller, `verify_dist` → `dist\LinearQwertyMidi\`. Module list: `packaging/pyinstaller_hiddenimports.py`. Windowed crashes → `LinearQwertyMidi-crash.log` beside the exe.
+- **Run (GUI):** `run.bat` or `py -3 main.py` from this folder. First build `native\lq_midi\build.bat` so `lq_midi.dll` exists. **Dev console:** `py -3 main.py --console` (status lines in terminal). Config: `config.json` beside `main.py` / the built `.exe` (shipped layout: `extended_janko`). Default MIDI port: `Linear QWERTY MIDI`.
+- **Build (Windows):** `packaging\build.bat` builds the native DLL, runs `test_packaging_imports`, PyInstaller, `verify_dist` → `dist\LinearQwertyMidi\`. Module list: `packaging/pyinstaller_hiddenimports.py`. Windowed crashes → `LinearQwertyMidi-crash.log` beside the exe. Native sources: `native/lq_midi/`.
 
 ## Entry points
 
@@ -21,7 +21,8 @@ Context for AI agents working on this tree. **User-facing** setup and key maps l
 | `config.json`                                      | Port, layout, hall_effect, velocity, `arm_chord_vk` (default `"a"`)                      |
 | `raw_mouse.py`                                     | Hidden window + Raw Input (mouse + keyboard), `on_key` → hook                            |
 | `attackshark_analog.py`                            | Hall polling / travel (when `hall_effect.enabled`)                                       |
-| `midi_out.py`                                      | WinMM MIDI out                                                                           |
+| `midi_out.py`                                      | Default output via `lq_midi.dll` virtual device; optional WinMM hardware ports           |
+| `native/lq_midi/`                                  | MSVC C++/WinRT DLL that hosts the `Linear QWERTY MIDI` Windows MIDI Services device      |
 | `overlay_ui.py` (`AppWindow`) / `overlay_model.py` | Main map window (Scroll Lock toggles visibility)                                         |
 | `overlay_settings.py` (`SettingsWindow`) / `overlay_remap.py` | **Settings…** Toplevel: Settings tab (MIDI, window, expression, layout, strike tuning) + Remap Keys tab (`key_remaps`) |
 | `strike_estimators.py` / `strike_calibration.py`   | Note-on speed: motion-mean only; optional piecewise cal (`knots`) from sweep or soft/hard |
@@ -29,7 +30,7 @@ Context for AI agents working on this tree. **User-facing** setup and key maps l
 
 **UI split:** Main row = scale, tonic, transpose, RGB, **Settings…**, **Remap Keys…** (opens `SettingsWindow` on the Remap Keys tab). Rare/setup lives in `SettingsWindow`; do not cram calibration histogram or per-key CC/bend controls back onto the map strip.
 
-**Config persistence:** `KeyboardController.bind_config_storage()` + `_persist_config()`. Settings, `key_remaps`, and main-map scale/RGB/octaves save to `config.json`. Strike cal always persisted under `hall_effect.strike.calibration`. **MIDI `port`** is saved but needs **app restart**; channel/dual_channel update `MidiOut` at runtime.
+**Config persistence:** `KeyboardController.bind_config_storage()` + `_persist_config()`. Settings, `key_remaps`, and main-map scale/RGB/octaves save to `config.json`. Strike cal always persisted under `hall_effect.strike.calibration`. **MIDI `port`** is saved but needs **app restart**; channel/dual_channel update `MidiOut` at runtime. Empty or legacy `loopMIDI Port` values migrate to `Linear QWERTY MIDI`. The virtual device exists only while the app holds it open.
 
 **Hall strike (current design):** `stroke_max_ms` motion-anchored mean speed → MIDI; depth/accel/modes removed as noise. Cal **replaces** default curve when enabled. Shipped `config.json` may include factory `knots`.
 
@@ -86,13 +87,17 @@ Context for AI agents working on this tree. **User-facing** setup and key maps l
 python3 -m unittest discover -s . -p "test_*.py" -q
 ```
 
-Hook integration and Caps behavior require **manual test on Windows** (GUI smoke):
+Hook integration, MIDI device lifetime, and Caps behavior require **manual test on Windows** (GUI smoke):
 
-1. Launch app (exe or `py -3 main.py`) — one window, map visible if `overlay.enabled`.
-2. Arm/disarm (Ctrl+Shift+A); status line under the map updates.
-3. Hall board (if enabled): notes follow travel; no stuck notes on disarm.
-4. Scroll Lock hides/shows map; **closing the window** quits and releases MIDI/hooks.
-5. `py -3 main.py --console` — Ctrl+C quits with cleanup (dev).
+1. `native\lq_midi\build.bat`, then `py -3 midi_smoke.py` — probe/open/send/close the virtual device.
+2. Launch app (exe or `py -3 main.py`) — one window, map visible if `overlay.enabled`. Device name in DAWs: `Linear QWERTY MIDI`.
+3. Arm/disarm (Ctrl+Shift+A); status line under the map updates.
+4. Hall board (if enabled): notes follow travel; no stuck notes on disarm.
+5. Scroll Lock hides/shows map; **closing the window** quits and releases MIDI/hooks. The DAW port disappears after quit.
+6. `py -3 main.py --console` — Ctrl+C quits with cleanup (dev).
+7. Ableton: enable **Track**, **Remote**, and **MPE** on `Linear QWERTY MIDI`, then confirm notes, sustain, slide, glide, and per-key aftertouch.
+
+Pre-25H2, missing Windows MIDI Services, or Legacy MIDI mode must fail with a clear error. Do not treat a WSL unit-test pass as Windows MIDI verification.
 
 ## Debugging tips
 

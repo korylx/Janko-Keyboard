@@ -15,7 +15,6 @@ _WIN32_ONLY_MODULES = frozenset(
     {
         "app_runtime",
         "hook",
-        "midi_out",
         "raw_mouse",
         "attackshark_analog",
         "overlay_ui",

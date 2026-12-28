@@ -38,6 +38,17 @@ if errorlevel 1 (
   )
 )
 
+echo Building lq_midi.dll (Windows MIDI Services virtual device)...
+call native\lq_midi\build.bat
+if errorlevel 1 (
+  echo ERROR: native\lq_midi\build.bat failed.
+  goto :fail
+)
+if not exist "native\lq_midi\lq_midi.dll" (
+  echo ERROR: native\lq_midi\lq_midi.dll was not produced.
+  goto :fail
+)
+
 echo Checking Python imports (packaging graph)...
 py -3 -m unittest test_packaging_imports -q
 if errorlevel 1 (
@@ -58,6 +69,27 @@ if not exist "dist\LinearQwertyMidi\LinearQwertyMidi.exe" (
 )
 copy /Y "packaging\ship\config.json" "dist\LinearQwertyMidi\config.json" >nul
 echo Placed clean default config.json next to the exe.
+copy /Y "native\lq_midi\lq_midi.dll" "dist\LinearQwertyMidi\lq_midi.dll" >nul
+if errorlevel 1 (
+  echo ERROR: Failed to copy lq_midi.dll next to the exe.
+  goto :fail
+)
+copy /Y "native\lq_midi\Windows.Devices.Midi2.dll" "dist\LinearQwertyMidi\Windows.Devices.Midi2.dll" >nul
+if errorlevel 1 (
+  echo ERROR: Failed to copy Windows.Devices.Midi2.dll next to the exe.
+  goto :fail
+)
+copy /Y "native\lq_midi\Windows.Devices.Midi2.pri" "dist\LinearQwertyMidi\Windows.Devices.Midi2.pri" >nul
+if errorlevel 1 (
+  echo ERROR: Failed to copy Windows.Devices.Midi2.pri next to the exe.
+  goto :fail
+)
+if exist "dist\LinearQwertyMidi\_internal" (
+  copy /Y "native\lq_midi\lq_midi.dll" "dist\LinearQwertyMidi\_internal\lq_midi.dll" >nul
+  copy /Y "native\lq_midi\Windows.Devices.Midi2.dll" "dist\LinearQwertyMidi\_internal\Windows.Devices.Midi2.dll" >nul
+  copy /Y "native\lq_midi\Windows.Devices.Midi2.pri" "dist\LinearQwertyMidi\_internal\Windows.Devices.Midi2.pri" >nul
+)
+echo Bundled lq_midi.dll and Windows MIDI Services runtime next to the exe.
 
 py -3 packaging\verify_dist.py dist\LinearQwertyMidi
 if errorlevel 1 goto :fail
@@ -65,7 +97,7 @@ if errorlevel 1 goto :fail
 echo.
 echo OK — built:
 echo   %CD%\dist\LinearQwertyMidi\LinearQwertyMidi.exe
-echo Zip that whole folder for end users. They still install loopMIDI separately.
+echo Zip that whole folder for end users. No separate MIDI loopback install is required.
 goto :done
 
 :fail

@@ -1,0 +1,12 @@
+generated/
+packages/
+*.nupkg
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+lq_midi.dll
+Windows.Devices.Midi2.dll
+Windows.Devices.Midi2.pri
+x64/

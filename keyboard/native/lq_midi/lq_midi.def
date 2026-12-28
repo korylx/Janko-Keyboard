@@ -1,0 +1,8 @@
+LIBRARY lq_midi
+EXPORTS
+    lq_midi_probe
+    lq_midi_open
+    lq_midi_send_short
+    lq_midi_close
+    lq_midi_device_name
+    lq_midi_last_error

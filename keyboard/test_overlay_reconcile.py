@@ -328,10 +328,13 @@ class OverlaySnapshotHighlightTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "config.json"
-            save_config(path, {"port": "loopMIDI Port", "debug": False})
+            save_config(path, {"port": "Linear QWERTY MIDI", "debug": False})
             self.assertTrue(path.exists())
             self.assertFalse((Path(directory) / ".config.json.tmp").exists())
-            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["port"], "loopMIDI Port")
+            self.assertEqual(
+                json.loads(path.read_text(encoding="utf-8"))["port"],
+                "Linear QWERTY MIDI",
+            )
 
         ctl = self._minimal_controller()
         ctl._held_notes[(0, VK_Z)] = 63

@@ -15,16 +15,21 @@ from pyinstaller_hiddenimports import HIDDEN_IMPORTS  # noqa: E402
 
 block_cipher = None
 
+_native = _keyboard / "native" / "lq_midi"
+_native_binaries = []
+for _name in ("lq_midi.dll", "Windows.Devices.Midi2.dll", "Windows.Devices.Midi2.pri"):
+    _path = _native / _name
+    if _path.is_file():
+        _native_binaries.append((str(_path), "."))
+
 a = Analysis(
     [str(_keyboard / "main.py")],
     pathex=[str(_keyboard)],
-    binaries=[],
+    binaries=_native_binaries,
     datas=[
         (str(_packaging / "ship" / "config.json"), "."),
         (str(_keyboard / "remap_presets"), "remap_presets"),
-        (str(_keyboard / "docs" / "ableton_midi_settings.png"), "docs"),
         (str(_keyboard / "docs" / "ableton_options_settings.png"), "docs"),
-        (str(_keyboard / "docs" / "loopmidi_create_port.png"), "docs"),
         (str(_keyboard / "checkmark.svg"), "."),
         (str(_keyboard / "arrow_up.svg"), "."),
         (str(_keyboard / "arrow_down.svg"), "."),

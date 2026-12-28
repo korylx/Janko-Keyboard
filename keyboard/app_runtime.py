@@ -303,6 +303,9 @@ class MidiRuntime:
         space_sustain_both = bool(cfg.get("space_sustain_both", True))
         extra: list[int] = [channel_high_rows] if dual_channel else []
 
+        from midi_out import canonical_port_name
+
+        cfg["port"] = canonical_port_name(cfg.get("port"))
         midi = MidiOut(cfg["port"], channel, extra_channels=extra or None)
         self._midi = midi
         log_startup_banner(
