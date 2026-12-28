@@ -1,6 +1,7 @@
 generated/
 packages/
 *.nupkg
+*.zip
 *.obj
 *.pdb
 *.ilk

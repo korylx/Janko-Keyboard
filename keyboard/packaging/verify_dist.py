@@ -67,9 +67,13 @@ def main() -> int:
             asset_path = internal / asset
             if not asset_path.is_file():
                 errors.append(f"missing bundled asset in _internal: {asset_path}")
-        leftover = internal / "docs" / "loopmidi_create_port.png"
-        if leftover.is_file():
-            errors.append(f"loopMIDI setup image must not ship: {leftover}")
+        for stale_name in (
+            "docs/loopmidi_create_port.png",
+            "docs/ableton_midi_settings.png",
+        ):
+            leftover = internal / stale_name
+            if leftover.is_file():
+                errors.append(f"stale MIDI setup image must not ship: {leftover}")
     if errors:
         print("verify_dist FAILED:", file=sys.stderr)
         for line in errors:

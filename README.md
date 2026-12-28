@@ -8,15 +8,15 @@ Turns a US QWERTY keyboard into an expressive Janko MIDI controller. **Windows o
 
 ## Setup Instructions
 
-1. **Download & install:** Run **[LinearQwertyMidi-setup.exe](https://github.com/korylx/Janko-Keyboard/releases/latest/download/LinearQwertyMidi-setup.exe)** and launch **Linear QWERTY MIDI** (if Windows SmartScreen shows *"Windows protected your PC"*, click **More info → Run anyway**). Requires **64-bit Windows 11 25H2 or later** with Windows Update current. The app publishes its own MIDI device; no separate loopback install is needed. Leave Windows MIDI in the normal Windows MIDI Services mode (not Legacy MIDI mode).
+1. **Download & install:** Run **[LinearQwertyMidi-setup.exe](https://github.com/korylx/Janko-Keyboard/releases/latest/download/LinearQwertyMidi-setup.exe)** and launch **Linear QWERTY MIDI** (if Windows SmartScreen shows *"Windows protected your PC"*, click **More info → Run anyway**). Requires **64-bit Windows 11 25H2 or later** with Windows Update current. The app creates its own MIDI port; no separate loopback install is needed. Leave Windows MIDI in the normal Windows MIDI Services mode (not Legacy MIDI mode).
 2. **Arm / Disarm (`Ctrl+Shift+A`):** The app starts **armed** on launch (keys send MIDI instead of typing; during the first-launch Setup Guide it stays disarmed until you finish). Press **`Ctrl+Shift+A`** to **disarm** whenever you want to type normally.
 3. **Configure your DAW (Ableton Live, etc.):**
-   - Keep **Linear QWERTY MIDI** running. The device is present only while the app is open.
+   - Launch **Linear QWERTY MIDI** once so Windows can create the port. The port stays available when the app is closed. If the port is missing after a reboot, launch the app once before opening Ableton.
    - Open your **DAW settings** via **Options → Settings… (`Ctrl+,`)** → **Link, Tempo & MIDI → Input Ports**:
 
    ![Ableton Live Options -> Settings](keyboard/docs/ableton_options_settings.png)
 
-   - Find **`Linear QWERTY MIDI`** under **Input Ports** and enable **Track**, **Remote**, and **MPE**.
+   - Find **`Linear QWERTY MIDI`** under **Input Ports** and enable **Track**, **Remote**, and **MPE**. If **`Linear QWERTY Out`** also appears, leave that port off.
    - Some instruments/plugins may also require enabling **MPE** in their own settings.
 4. **Show / hide map (`Ctrl+Shift+M`):** Press **`Ctrl+Shift+M`** at any time to toggle the live keyboard map window.
 

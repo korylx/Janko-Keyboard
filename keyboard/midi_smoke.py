@@ -1,13 +1,14 @@
-"""Windows smoke path for the Linear QWERTY MIDI virtual device.
+"""Windows smoke path for the Linear QWERTY MIDI loopback.
 
 Run from the keyboard folder with Windows Python after building the native DLL:
 
     native\\lq_midi\\build.bat
     py -3 midi_smoke.py
 
-This opens the app device, sends a short note on/off, then closes it.
+This opens the app port, sends a short note on/off, then closes the sender.
+The Windows loopback stays in place after close.
 Ableton MPE verification is manual: enable Track, Remote, and MPE on
-'Linear QWERTY MIDI' while the main app is running.
+'Linear QWERTY MIDI'.
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ def main() -> int:
         print("Sent note, sustain, and centered pitch bend.")
     finally:
         midi.close()
-    print("Closed Linear QWERTY MIDI.")
+    print("Closed the sender. Linear QWERTY MIDI stays available.")
     return 0
 
 

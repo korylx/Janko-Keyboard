@@ -9,7 +9,7 @@ set "PKG_DIR=%~dp0packages\Windows.Devices.Midi2.%PKG_VER%"
 set "GEN_DIR=%~dp0generated"
 set "OUT_DLL=%~dp0lq_midi.dll"
 
-echo Building lq_midi.dll (Windows MIDI Services virtual device)
+echo Building lq_midi.dll (Windows MIDI Services loopback)
 
 where cl >nul 2>&1
 if not errorlevel 1 goto :have_compiler

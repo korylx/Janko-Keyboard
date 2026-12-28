@@ -148,8 +148,11 @@ def main() -> int:
     if sys.platform != "win32":
         print("Run this probe from Windows Python (midi_out requires Windows MIDI Services).", file=sys.stderr)
         return 1
-    print(f"Opening MIDI port: {args.port!r} (MPE +/-{args.range} st)")
-    run_probe(args.port, args.range, args.rpn)
+    from midi_out import canonical_port_name
+
+    port = canonical_port_name(args.port)
+    print(f"Opening MIDI port: {port!r} (MPE +/-{args.range} st)")
+    run_probe(port, args.range, args.rpn)
     return 0
 
 

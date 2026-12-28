@@ -1,10 +1,13 @@
-// Linear QWERTY MIDI — Windows MIDI Services virtual device host.
+// Linear QWERTY MIDI — Windows MIDI Services loopback host.
 // Built with MSVC + C++/WinRT against Windows.Devices.Midi2.
+// The loopback belongs to Windows, so closing this app does not remove the DAW port.
 
 #include "lq_midi.h"
 
 #include <windows.h>
 
+#include <cwchar>
+#include <cwctype>
 #include <mutex>
 #include <string>
 
@@ -13,19 +16,25 @@
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Devices.Midi2.h>
 #include <winrt/Windows.Devices.Midi2.Enumeration.h>
-#include <winrt/Windows.Devices.Midi2.Transports.Virtual.h>
+#include <winrt/Windows.Devices.Midi2.ServiceConfig.h>
+#include <winrt/Windows.Devices.Midi2.Transports.BasicLoopback.h>
+#include <winrt/Windows.Devices.Midi2.Transports.Loopback.h>
 
 using namespace winrt::Windows::Devices::Midi2;
 using namespace winrt::Windows::Devices::Midi2::Enumeration;
-using namespace winrt::Windows::Devices::Midi2::Transports::Virtual;
+using namespace winrt::Windows::Devices::Midi2::ServiceConfig;
+using namespace winrt::Windows::Devices::Midi2::Transports::BasicLoopback;
+using namespace winrt::Windows::Devices::Midi2::Transports::Loopback;
 
 namespace {
 
 constexpr wchar_t kDeviceName[] = L"Linear QWERTY MIDI";
-constexpr wchar_t kProductInstanceId[] = L"linear-qwerty-midi";
-constexpr wchar_t kManufacturer[] = L"Linear QWERTY MIDI";
+constexpr wchar_t kSendName[] = L"Linear QWERTY Out";
 constexpr wchar_t kDescription[] = L"QWERTY MIDI controller";
 constexpr wchar_t kSessionName[] = L"Linear QWERTY MIDI";
+constexpr wchar_t kBasicUniqueId[] = L"linearqwertymidi";
+constexpr wchar_t kUniqueIdA[] = L"linearqwertymidia";
+constexpr wchar_t kUniqueIdB[] = L"linearqwertymidib";
 
 std::mutex g_mu;
 std::wstring g_last_error;
@@ -33,7 +42,6 @@ bool g_apartment_ready = false;
 bool g_open = false;
 
 MidiSession g_session{ nullptr };
-MidiVirtualDevice g_device{ nullptr };
 MidiEndpointConnection g_connection{ nullptr };
 
 void set_error(std::wstring message)
@@ -46,6 +54,26 @@ void set_error_hr(wchar_t const* prefix, winrt::hresult_error const& ex)
     g_last_error = prefix;
     g_last_error += L": ";
     g_last_error += ex.message().c_str();
+}
+
+bool names_equal(winrt::hstring const& value, wchar_t const* expected)
+{
+    return _wcsicmp(value.c_str(), expected) == 0;
+}
+
+bool contains_ci(winrt::hstring const& haystack, wchar_t const* needle)
+{
+    std::wstring text = haystack.c_str();
+    std::wstring part = needle;
+    for (auto& ch : text)
+    {
+        ch = static_cast<wchar_t>(towlower(ch));
+    }
+    for (auto& ch : part)
+    {
+        ch = static_cast<wchar_t>(towlower(ch));
+    }
+    return text.find(part) != std::wstring::npos;
 }
 
 bool windows_build_ok()
@@ -91,6 +119,30 @@ bool ensure_apartment()
     }
 }
 
+bool basic_transport_available()
+{
+    try
+    {
+        return MidiBasicLoopbackManager::IsTransportAvailable();
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+
+bool pair_transport_available()
+{
+    try
+    {
+        return MidiLoopbackManager::IsTransportAvailable();
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+
 bool ensure_service()
 {
     if (!windows_build_ok())
@@ -118,9 +170,11 @@ bool ensure_service()
                 L"Update Windows 11 25H2, then relaunch.");
             return false;
         }
-        if (!MidiVirtualDeviceManager::IsTransportAvailable())
+        if (!basic_transport_available() && !pair_transport_available())
         {
-            set_error(L"Windows MIDI Services virtual device transport is not available.");
+            set_error(
+                L"Windows MIDI Services loopback transport is not available. "
+                L"Update Windows 11 25H2, then relaunch.");
             return false;
         }
         return true;
@@ -132,6 +186,308 @@ bool ensure_service()
             ex);
         return false;
     }
+}
+
+template <typename Config>
+void try_save(Config const& config)
+{
+    try
+    {
+        MidiServiceTransportPluginConfigManager::EnsureConfigurationFile();
+    }
+    catch (...)
+    {
+    }
+    try
+    {
+        // Access denied is expected for a normal user. The running loopback still works.
+        MidiServiceTransportPluginConfigManager::SaveUpdate(config);
+    }
+    catch (...)
+    {
+    }
+}
+
+MidiBasicLoopbackEntry find_basic_loopback()
+{
+    try
+    {
+        for (auto const& entry : MidiBasicLoopbackManager::GetActiveLoopbackEntries())
+        {
+            if (!entry)
+            {
+                continue;
+            }
+            if (names_equal(entry.Name(), kDeviceName)
+                || contains_ci(entry.EndpointDeviceId(), kBasicUniqueId))
+            {
+                return entry;
+            }
+        }
+    }
+    catch (...)
+    {
+    }
+    return nullptr;
+}
+
+bool basic_loopback_saved()
+{
+    try
+    {
+        for (auto const& saved : MidiBasicLoopbackManager::GetSavedLoopbackEntries())
+        {
+            if (!saved || !saved.EndpointDefinition())
+            {
+                continue;
+            }
+            auto definition = saved.EndpointDefinition();
+            if (names_equal(definition.UniqueId(), kBasicUniqueId)
+                || names_equal(definition.Name(), kDeviceName))
+            {
+                return true;
+            }
+        }
+    }
+    catch (...)
+    {
+    }
+    return false;
+}
+
+void prepare_basic_loopback(MidiBasicLoopbackEntry const& entry)
+{
+    if (!entry)
+    {
+        return;
+    }
+    try
+    {
+        if (entry.IsMuted() || entry.IsMutedForFeedback())
+        {
+            MidiBasicLoopbackManager::UnmuteLoopback(entry.AssociationId());
+        }
+        if (MidiBasicLoopbackManager::IsFeedbackProtectionAvailable())
+        {
+            MidiBasicLoopbackManager::SetFeedbackProtection(
+                entry.AssociationId(),
+                MidiBasicLoopbackFeedbackProtection::Off);
+        }
+    }
+    catch (...)
+    {
+    }
+}
+
+MidiBasicLoopbackCreationConfig make_basic_config()
+{
+    MidiBasicLoopbackEndpointDefinition definition(kDeviceName, kDescription, kBasicUniqueId);
+    MidiBasicLoopbackCreationConfig config(definition);
+    config.IsMuted(false);
+    config.FeedbackProtection(MidiBasicLoopbackFeedbackProtection::Off);
+    return config;
+}
+
+winrt::hstring ensure_basic_loopback()
+{
+    auto entry = find_basic_loopback();
+    if (!entry && basic_loopback_saved())
+    {
+        for (int i = 0; i < 20 && !entry; ++i)
+        {
+            Sleep(50);
+            entry = find_basic_loopback();
+        }
+    }
+
+    MidiBasicLoopbackCreationConfig created{ nullptr };
+    if (!entry)
+    {
+        created = make_basic_config();
+        auto response = MidiBasicLoopbackManager::CreateTransientLoopback(created);
+        if (response && response.Success() && response.CreatedLoopbackEntry())
+        {
+            entry = response.CreatedLoopbackEntry();
+        }
+        else
+        {
+            entry = find_basic_loopback();
+            if (!entry)
+            {
+                std::wstring message = L"Could not create the Linear QWERTY MIDI loopback.";
+                if (response && !response.ErrorMessage().empty())
+                {
+                    message += L" ";
+                    message += response.ErrorMessage().c_str();
+                }
+                set_error(std::move(message));
+                return {};
+            }
+        }
+    }
+
+    prepare_basic_loopback(entry);
+    if (!basic_loopback_saved())
+    {
+        try_save(created ? created : make_basic_config());
+    }
+    if (!entry || entry.EndpointDeviceId().empty())
+    {
+        set_error(L"Linear QWERTY MIDI loopback has no endpoint id.");
+        return {};
+    }
+    return entry.EndpointDeviceId();
+}
+
+MidiLoopbackEntry find_pair_loopback()
+{
+    try
+    {
+        for (auto const& entry : MidiLoopbackManager::GetActiveLoopbackEntries())
+        {
+            if (!entry || !entry.EndpointB())
+            {
+                continue;
+            }
+            auto sideB = entry.EndpointB();
+            if (names_equal(sideB.Name(), kDeviceName)
+                || contains_ci(sideB.EndpointDeviceId(), kUniqueIdB))
+            {
+                return entry;
+            }
+        }
+    }
+    catch (...)
+    {
+    }
+    return nullptr;
+}
+
+bool pair_loopback_saved()
+{
+    try
+    {
+        for (auto const& saved : MidiLoopbackManager::GetSavedLoopbackEntries())
+        {
+            if (!saved || !saved.EndpointDefinitionB())
+            {
+                continue;
+            }
+            auto definition = saved.EndpointDefinitionB();
+            if (names_equal(definition.UniqueId(), kUniqueIdB)
+                || names_equal(definition.Name(), kDeviceName))
+            {
+                return true;
+            }
+        }
+    }
+    catch (...)
+    {
+    }
+    return false;
+}
+
+void prepare_pair_loopback(MidiLoopbackEntry const& entry)
+{
+    if (!entry)
+    {
+        return;
+    }
+    try
+    {
+        if (entry.IsMuted() || entry.IsMutedForFeedback())
+        {
+            MidiLoopbackManager::UnmuteLoopback(entry.AssociationId());
+        }
+        if (MidiLoopbackManager::IsFeedbackProtectionAvailable())
+        {
+            MidiLoopbackManager::SetFeedbackProtection(
+                entry.AssociationId(),
+                MidiLoopbackFeedbackProtection::Off);
+        }
+    }
+    catch (...)
+    {
+    }
+}
+
+MidiLoopbackCreationConfig make_pair_config()
+{
+    MidiLoopbackEndpointDefinition definitionA(kSendName, kDescription, kUniqueIdA);
+    MidiLoopbackEndpointDefinition definitionB(kDeviceName, kDescription, kUniqueIdB);
+    definitionA.CreateOnlyUmpEndpoint(false);
+    definitionB.CreateOnlyUmpEndpoint(false);
+    MidiLoopbackCreationConfig config(definitionA, definitionB);
+    config.IsMuted(false);
+    config.FeedbackProtection(MidiLoopbackFeedbackProtection::Off);
+    return config;
+}
+
+winrt::hstring ensure_pair_loopback()
+{
+    auto entry = find_pair_loopback();
+    if (!entry && pair_loopback_saved())
+    {
+        for (int i = 0; i < 20 && !entry; ++i)
+        {
+            Sleep(50);
+            entry = find_pair_loopback();
+        }
+    }
+
+    MidiLoopbackCreationConfig created{ nullptr };
+    if (!entry)
+    {
+        created = make_pair_config();
+        auto response = MidiLoopbackManager::CreateTransientLoopback(created);
+        if (response && response.Success() && response.CreatedLoopbackEntry())
+        {
+            entry = response.CreatedLoopbackEntry();
+        }
+        else
+        {
+            entry = find_pair_loopback();
+            if (!entry)
+            {
+                std::wstring message = L"Could not create the Linear QWERTY MIDI loopback.";
+                if (response && !response.ErrorMessage().empty())
+                {
+                    message += L" ";
+                    message += response.ErrorMessage().c_str();
+                }
+                set_error(std::move(message));
+                return {};
+            }
+        }
+    }
+
+    prepare_pair_loopback(entry);
+    if (!pair_loopback_saved())
+    {
+        try_save(created ? created : make_pair_config());
+    }
+    if (!entry || !entry.EndpointA() || entry.EndpointA().EndpointDeviceId().empty())
+    {
+        set_error(L"Linear QWERTY MIDI loopback has no send endpoint.");
+        return {};
+    }
+    return entry.EndpointA().EndpointDeviceId();
+}
+
+winrt::hstring ensure_loopback()
+{
+    if (basic_transport_available())
+    {
+        return ensure_basic_loopback();
+    }
+    if (pair_transport_available())
+    {
+        return ensure_pair_loopback();
+    }
+    set_error(
+        L"Windows MIDI Services loopback transport is not available. "
+        L"Update Windows 11 25H2, then relaunch.");
+    return {};
 }
 
 uint32_t short_msg_to_ump(uint32_t packed)
@@ -175,7 +531,6 @@ void close_locked()
         }
         g_session = nullptr;
     }
-    g_device = nullptr;
     g_open = false;
 }
 
@@ -195,7 +550,11 @@ extern "C" int lq_midi_probe(void)
 {
     std::lock_guard<std::mutex> lock(g_mu);
     g_last_error.clear();
-    return ensure_service() ? 0 : 1;
+    if (!ensure_service())
+    {
+        return 1;
+    }
+    return ensure_loopback().empty() ? 1 : 0;
 }
 
 extern "C" int lq_midi_open(void)
@@ -213,41 +572,9 @@ extern "C" int lq_midi_open(void)
 
     try
     {
-        MidiDeclaredEndpointInfo endpointInfo;
-        endpointInfo.HasStaticFunctionBlocks(true);
-        endpointInfo.Name(kDeviceName);
-        endpointInfo.ProductInstanceId(kProductInstanceId);
-        endpointInfo.SupportsMidi10Protocol(true);
-        endpointInfo.SupportsMidi20Protocol(false);
-        endpointInfo.SupportsReceivingJitterReductionTimestamps(false);
-        endpointInfo.SupportsSendingJitterReductionTimestamps(false);
-        endpointInfo.SpecificationVersionMajor(1);
-        endpointInfo.SpecificationVersionMinor(1);
-        endpointInfo.DeclaredFunctionBlockCount(1);
-
-        MidiVirtualDeviceCreationConfig creationConfig(
-            kDeviceName,
-            kDescription,
-            kManufacturer,
-            endpointInfo);
-        creationConfig.CreateOnlyUmpEndpoints(false);
-
-        MidiFunctionBlock block;
-        block.Number(0);
-        block.IsActive(true);
-        block.Name(L"MIDI");
-        block.FirstGroup(MidiGroup(static_cast<uint8_t>(0)));
-        block.GroupCount(1);
-        block.Direction(MidiFunctionBlockDirection::Bidirectional);
-        block.RepresentsMidi10Connection(
-            MidiFunctionBlockRepresentsMidi10Connection::YesBandwidthUnrestricted);
-        creationConfig.FunctionBlocks().Append(block);
-
-        g_device = MidiVirtualDeviceManager::CreateVirtualDevice(creationConfig);
-        if (!g_device)
+        auto endpointId = ensure_loopback();
+        if (endpointId.empty())
         {
-            set_error(L"Could not create the Linear QWERTY MIDI virtual device.");
-            close_locked();
             return 1;
         }
 
@@ -259,25 +586,17 @@ extern "C" int lq_midi_open(void)
             return 1;
         }
 
-        g_connection = g_session.CreateEndpointConnection(g_device.DeviceEndpointDeviceId());
+        g_connection = g_session.CreateEndpointConnection(endpointId);
         if (!g_connection)
         {
-            set_error(L"Could not connect to the Linear QWERTY MIDI device endpoint.");
-            close_locked();
-            return 1;
-        }
-
-        if (g_connection.AddMessageProcessingPlugin(g_device)
-            != MidiMessageProcessingPluginAddResult::Succeeded)
-        {
-            set_error(L"Could not attach the virtual device plugin.");
+            set_error(L"Could not connect to the Linear QWERTY MIDI loopback.");
             close_locked();
             return 1;
         }
 
         if (!g_connection.Open())
         {
-            set_error(L"Could not open the Linear QWERTY MIDI device connection.");
+            set_error(L"Could not open the Linear QWERTY MIDI loopback connection.");
             close_locked();
             return 1;
         }

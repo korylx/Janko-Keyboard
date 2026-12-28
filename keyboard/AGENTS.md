@@ -1,13 +1,15 @@
 # Agent guide: `keyboard/` MIDI controller
 
-Context for AI agents working on this tree. **User-facing** setup and key maps live in [README.md](README.md)—link there instead of duplicating tables.
+Context for AI agents working on this tree. **User-facing** setup and key maps live in [../README.md](../README.md)—link there instead of duplicating tables.
 
 ## What this is
 
-- **Windows-only** Python app: low-level keyboard/mouse hooks + optional hall-effect analog → **Linear QWERTY MIDI** (Windows MIDI Services virtual device). Requires 64-bit Windows 11 25H2 or later. No loopMIDI or other loopback install.
+- **Windows-only** Python app: low-level keyboard/mouse hooks + optional hall-effect analog → **Linear QWERTY MIDI** (Windows MIDI Services loopback). Requires 64-bit Windows 11 25H2 or later. No loopMIDI or separate loopback install.
 - **Not runnable in WSL** for real behavior (`main.py` exits on non-`win32`). Unit tests for pure logic run on Linux/macOS.
-- **Run (GUI):** `run.bat` or `py -3 main.py` from this folder. First build `native\lq_midi\build.bat` so `lq_midi.dll` exists. **Dev console:** `py -3 main.py --console` (status lines in terminal). Config: `config.json` beside `main.py` / the built `.exe` (shipped layout: `extended_janko`). Default MIDI port: `Linear QWERTY MIDI`.
-- **Build (Windows):** `packaging\build.bat` builds the native DLL, runs `test_packaging_imports`, PyInstaller, `verify_dist` → `dist\LinearQwertyMidi\`. Module list: `packaging/pyinstaller_hiddenimports.py`. Windowed crashes → `LinearQwertyMidi-crash.log` beside the exe. Native sources: `native/lq_midi/`.
+- **Run (GUI):** `run.bat` or `py -3 main.py` from this folder. First compile `native\lq_midi\build.bat` so `lq_midi.dll` exists. After that, Python/hook edits only need an app restart. **Dev console:** `py -3 main.py --console`. Config: `config.json` beside `main.py` / the built `.exe` (shipped layout: `extended_janko`). Default MIDI port: `Linear QWERTY MIDI`.
+- **Native DLL (Windows, once per machine / after C++ edits):** `native\lq_midi\build.bat`. Needs MSVC Build Tools or Visual Studio with the C++ workload, plus a Windows 11 SDK (`cl.exe`, `cppwinrt.exe`). First run downloads `Windows.Devices.Midi2` from GitHub into `native/lq_midi/packages/`. VS Code is only the editor; it does not provide `cl.exe`.
+- **Frozen exe (Windows):** `packaging\build.bat` builds the native DLL, runs `test_packaging_imports`, PyInstaller, `verify_dist` → `dist\LinearQwertyMidi\`. Module list: `packaging/pyinstaller_hiddenimports.py`. Windowed crashes → `LinearQwertyMidi-crash.log` beside the exe.
+- **Installer (release only):** `packaging\installer.iss` is a separate Inno Setup step after `packaging\build.bat`. It packages `dist\LinearQwertyMidi\` into `LinearQwertyMidi-setup.exe`. It does not run PyInstaller.
 
 ## Entry points
 
@@ -21,8 +23,11 @@ Context for AI agents working on this tree. **User-facing** setup and key maps l
 | `config.json`                                      | Port, layout, hall_effect, velocity, `arm_chord_vk` (default `"a"`)                      |
 | `raw_mouse.py`                                     | Hidden window + Raw Input (mouse + keyboard), `on_key` → hook                            |
 | `attackshark_analog.py`                            | Hall polling / travel (when `hall_effect.enabled`)                                       |
-| `midi_out.py`                                      | Default output via `lq_midi.dll` virtual device; optional WinMM hardware ports           |
-| `native/lq_midi/`                                  | MSVC C++/WinRT DLL that hosts the `Linear QWERTY MIDI` Windows MIDI Services device      |
+| `midi_out.py`                                      | Default output via `lq_midi.dll` loopback; optional WinMM hardware ports                 |
+| `native/lq_midi/`                                  | MSVC C++/WinRT DLL that creates/reuses the `Linear QWERTY MIDI` Windows loopback         |
+| `setup_wizard.py`                                  | First-launch / Setup… guide; blocks launch until Windows MIDI Services can publish the port |
+| `midi_smoke.py`                                    | Windows-only open/send/close check for the loopback sender                               |
+| `packaging/build.bat` / `installer.iss`            | Frozen exe folder, then optional setup exe                                               |
 | `overlay_ui.py` (`AppWindow`) / `overlay_model.py` | Main map window (Scroll Lock toggles visibility)                                         |
 | `overlay_settings.py` (`SettingsWindow`) / `overlay_remap.py` | **Settings…** Toplevel: Settings tab (MIDI, window, expression, layout, strike tuning) + Remap Keys tab (`key_remaps`) |
 | `strike_estimators.py` / `strike_calibration.py`   | Note-on speed: motion-mean only; optional piecewise cal (`knots`) from sweep or soft/hard |
@@ -30,7 +35,7 @@ Context for AI agents working on this tree. **User-facing** setup and key maps l
 
 **UI split:** Main row = scale, tonic, transpose, RGB, **Settings…**, **Remap Keys…** (opens `SettingsWindow` on the Remap Keys tab). Rare/setup lives in `SettingsWindow`; do not cram calibration histogram or per-key CC/bend controls back onto the map strip.
 
-**Config persistence:** `KeyboardController.bind_config_storage()` + `_persist_config()`. Settings, `key_remaps`, and main-map scale/RGB/octaves save to `config.json`. Strike cal always persisted under `hall_effect.strike.calibration`. **MIDI `port`** is saved but needs **app restart**; channel/dual_channel update `MidiOut` at runtime. Empty or legacy `loopMIDI Port` values migrate to `Linear QWERTY MIDI`. The virtual device exists only while the app holds it open.
+**Config persistence:** `KeyboardController.bind_config_storage()` + `_persist_config()`. Settings, `key_remaps`, and main-map scale/RGB/octaves save to `config.json`. Strike cal always persisted under `hall_effect.strike.calibration`. **MIDI `port`** is saved but needs **app restart**; channel/dual_channel update `MidiOut` at runtime. Empty or legacy `loopMIDI Port` values migrate to `Linear QWERTY MIDI`. The Windows loopback stays after the app closes. If save succeeds, it also returns after reboot.
 
 **Hall strike (current design):** `stroke_max_ms` motion-anchored mean speed → MIDI; depth/accel/modes removed as noise. Cal **replaces** default curve when enabled. Shipped `config.json` may include factory `knots`.
 
@@ -58,6 +63,10 @@ Context for AI agents working on this tree. **User-facing** setup and key maps l
 5. **Modifier key-ups:** generic `VK_SHIFT` / `VK_CONTROL` ups must resolve to left/right via `modifier_event_vks` (see `test_hook_modifiers.py`).
 6. **`_os_key_event`** uses **MapVirtualKey** scan codes, not scan `0`.
 7. Prefer **minimal diffs**; match existing ctypes/threading style. No new pip deps.
+8. **Do not reintroduce loopMIDI** or a separate loopback install. Default output is the in-box Windows loopback named `Linear QWERTY MIDI`. Empty or legacy `loopMIDI Port` configs migrate through `canonical_port_name()`.
+9. **Loopback lifetime** belongs to Windows MIDI Services, not the app process. `lq_midi_probe` / `lq_midi_open` reuse or create it. `lq_midi_close` disconnects the sender and leaves the loopback in place. Prefer the basic MIDI 1.0 loopback when that transport is available; otherwise use the in-box MIDI 2.0 pair, with Ableton listening on `Linear QWERTY MIDI` and the app sending to `Linear QWERTY Out`. Keep unique ids `linearqwertymidi`, `linearqwertymidia`, and `linearqwertymidib`. Try to save the loopback; if save is denied, keep the running port and do not fail send.
+10. **C++/WinRT:** `lq_midi.cpp` must include the generated loopback and ServiceConfig headers, plus `<winrt/Windows.Foundation.Collections.h>`.
+11. **Python/hook edits do not need PyInstaller.** Rebuild `lq_midi.dll` only after changing `native/lq_midi/`.
 
 ## Known limitations
 
@@ -87,17 +96,17 @@ Context for AI agents working on this tree. **User-facing** setup and key maps l
 python3 -m unittest discover -s . -p "test_*.py" -q
 ```
 
-Hook integration, MIDI device lifetime, and Caps behavior require **manual test on Windows** (GUI smoke):
+Unit tests cover port-name migration (`test_midi_out.py`) and do not open the loopback. Hook integration, MIDI port lifetime, and Caps behavior require **manual test on Windows**:
 
-1. `native\lq_midi\build.bat`, then `py -3 midi_smoke.py` — probe/open/send/close the virtual device.
-2. Launch app (exe or `py -3 main.py`) — one window, map visible if `overlay.enabled`. Device name in DAWs: `Linear QWERTY MIDI`.
+1. `native\lq_midi\build.bat`, then `py -3 midi_smoke.py` — probe/open/send/close the loopback sender. The port stays after close.
+2. `run.bat` or `py -3 main.py` — one window, map visible if `overlay.enabled`. Device name in DAWs: `Linear QWERTY MIDI`.
 3. Arm/disarm (Ctrl+Shift+A); status line under the map updates.
 4. Hall board (if enabled): notes follow travel; no stuck notes on disarm.
-5. Scroll Lock hides/shows map; **closing the window** quits and releases MIDI/hooks. The DAW port disappears after quit.
+5. Scroll Lock hides/shows map; **closing the window** quits and releases MIDI/hooks. `Linear QWERTY MIDI` stays in the DAW port list.
 6. `py -3 main.py --console` — Ctrl+C quits with cleanup (dev).
-7. Ableton: enable **Track**, **Remote**, and **MPE** on `Linear QWERTY MIDI`, then confirm notes, sustain, slide, glide, and per-key aftertouch.
+7. Ableton: enable **Track**, **Remote**, and **MPE** on `Linear QWERTY MIDI`, then confirm notes, sustain, slide, glide, and per-key aftertouch. Close and reopen the app in the same Ableton session and confirm notes still arrive. After a successful save, start Ableton first, then the app.
 
-Pre-25H2, missing Windows MIDI Services, or Legacy MIDI mode must fail with a clear error. Do not treat a WSL unit-test pass as Windows MIDI verification.
+Pre-25H2, missing `lq_midi.dll`, missing Windows MIDI Services, missing loopback transport, or Legacy MIDI mode must fail with a clear error. Do not treat a WSL unit-test pass as Windows MIDI verification. `packaging\build.bat` is for the frozen exe, not for day-to-day hook testing.
 
 ## Debugging tips
 
@@ -107,7 +116,7 @@ Pre-25H2, missing Windows MIDI Services, or Legacy MIDI mode must fail with a cl
 
 ## When changing behavior
 
-- Update **README.md** if user-visible keys, arm chord, config keys, or Settings scope change.
+- Update **../README.md** if user-visible keys, arm chord, config keys, MIDI port, or Settings scope change.
 - Update **this file** only for architecture/invariants agents must keep straight—not for release notes or bug history.
 - New settings controls: add hook setter + snapshot fields on `OverlaySnapshot` + sync in `SettingsWindow.sync_from_snapshot`; prefer persisting via `_persist_config()` unless explicitly session-only.
 

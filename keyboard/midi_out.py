@@ -1,4 +1,4 @@
-"""MIDI output: app virtual device via Windows MIDI Services, optional WinMM hardware."""
+"""MIDI output: Windows MIDI Services loopback, optional WinMM hardware."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from pathlib import Path
 MAXPNAMELEN = 32
 MMSYSERR_NOERROR = 0
 VIRTUAL_PORT_NAME = "Linear QWERTY MIDI"
+LOOPBACK_SEND_PORT_NAME = "Linear QWERTY Out"
 LEGACY_LOOPMIDI_PORT = "loopMIDI Port"
 MIN_WINDOWS_BUILD = 26200
 
@@ -67,10 +68,8 @@ _lq_midi: ctypes.WinDLL | None = None
 
 
 def canonical_port_name(port_name: str | None) -> str:
-    name = str(port_name or "").strip()
-    if not name or name.lower() == LEGACY_LOOPMIDI_PORT.lower():
-        return VIRTUAL_PORT_NAME
-    return name
+    """Use the app's Windows MIDI Services port for every configuration value."""
+    return VIRTUAL_PORT_NAME
 
 
 def is_virtual_port(port_name: str | None) -> bool:
@@ -195,7 +194,10 @@ def list_outputs() -> list[tuple[int, str]]:
     names = [VIRTUAL_PORT_NAME]
     try:
         for _index, name in list_winmm_outputs():
-            if name.lower() == VIRTUAL_PORT_NAME.lower():
+            if name.lower() in {
+                VIRTUAL_PORT_NAME.lower(),
+                LOOPBACK_SEND_PORT_NAME.lower(),
+            }:
                 continue
             if name not in names:
                 names.append(name)

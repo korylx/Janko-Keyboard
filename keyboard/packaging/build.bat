@@ -38,7 +38,7 @@ if errorlevel 1 (
   )
 )
 
-echo Building lq_midi.dll (Windows MIDI Services virtual device)...
+echo Building lq_midi.dll (Windows MIDI Services loopback)...
 call native\lq_midi\build.bat
 if errorlevel 1 (
   echo ERROR: native\lq_midi\build.bat failed.
@@ -98,6 +98,7 @@ echo.
 echo OK — built:
 echo   %CD%\dist\LinearQwertyMidi\LinearQwertyMidi.exe
 echo Zip that whole folder for end users. No separate MIDI loopback install is required.
+echo Optional release installer: compile packaging\installer.iss with Inno Setup.
 goto :done
 
 :fail

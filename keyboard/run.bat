@@ -10,6 +10,14 @@ if errorlevel 1 (
   exit /b 1
 )
 
+if not exist "native\lq_midi\lq_midi.dll" if not exist "lq_midi.dll" (
+  echo lq_midi.dll not found. Compile it once with:
+  echo   native\lq_midi\build.bat
+  echo Then run run.bat again. packaging\build.bat is only needed for the frozen exe.
+  pause
+  exit /b 1
+)
+
 set "PYTHONW="
 for /f "usebackq delims=" %%P in (`py -3 -c "import pathlib,sys; print(pathlib.Path(sys.executable).with_name('pythonw.exe'))"`) do set "PYTHONW=%%P"
 

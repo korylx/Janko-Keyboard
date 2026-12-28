@@ -1,4 +1,4 @@
-"""Headless MIDI port helpers (Linux-safe; no WinMM or virtual-device open)."""
+"""Headless MIDI port helpers (Linux-safe; no WinMM or loopback open)."""
 
 from __future__ import annotations
 
@@ -30,15 +30,16 @@ class MidiOutHelperTests(unittest.TestCase):
         self.assertEqual(canonical_port_name(LEGACY_LOOPMIDI_PORT), VIRTUAL_PORT_NAME)
         self.assertEqual(canonical_port_name("loopmidi port"), VIRTUAL_PORT_NAME)
 
-    def test_canonical_port_keeps_hardware_names(self) -> None:
-        self.assertEqual(canonical_port_name("USB MIDI"), "USB MIDI")
-        self.assertFalse(is_virtual_port("USB MIDI"))
+    def test_canonical_port_always_uses_app_port(self) -> None:
+        self.assertEqual(canonical_port_name("USB MIDI"), VIRTUAL_PORT_NAME)
+        self.assertTrue(is_virtual_port("USB MIDI"))
         self.assertTrue(is_virtual_port(VIRTUAL_PORT_NAME))
         self.assertTrue(is_virtual_port(LEGACY_LOOPMIDI_PORT))
 
     def test_list_outputs_always_includes_virtual_device(self) -> None:
         names = [name for _, name in list_outputs()]
         self.assertEqual(names[0], VIRTUAL_PORT_NAME)
+        self.assertNotIn("Linear QWERTY Out", names)
         self.assertEqual(len(names), len(set(names)))
 
     def test_midi_out_requires_windows(self) -> None:
