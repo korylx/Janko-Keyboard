@@ -7,10 +7,12 @@ import json
 import sys
 from pathlib import Path
 
-from app_runtime import MidiRuntime, resolve_config_path
+from single_instance import acquire_single_instance, notify_instance_running
 
 
 def load_config() -> dict:
+    from app_runtime import resolve_config_path
+
     path = resolve_config_path()
     if not path.is_file():
         raise FileNotFoundError(
@@ -71,6 +73,8 @@ def _make_status_sink(
 
 
 def _run_console(cfg: dict, *, log_file: str = "") -> int:
+    from app_runtime import MidiRuntime
+
     emit, handle = _make_status_sink(echo_stdout=True, log_file=log_file)
     runtime = MidiRuntime(
         cfg,
@@ -108,6 +112,7 @@ def _detach_console_for_gui() -> None:
 
 
 def _run_gui(cfg: dict, *, keep_console: bool = False, log_file: str = "") -> int:
+    from app_runtime import MidiRuntime, resolve_config_path
     from overlay_ui import AppWindow
     from setup_wizard import ensure_midi_port_or_prompt
 
@@ -170,6 +175,14 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     args = _parse_args(argv if argv is not None else sys.argv[1:])
+    try:
+        if not acquire_single_instance():
+            notify_instance_running(console=args.console or args.keep_console)
+            return 0
+    except OSError as exc:
+        print(f"Could not establish the single-instance lock: {exc}", file=sys.stderr)
+        return 1
+
     cfg = load_config()
     if args.debug:
         cfg["debug"] = True

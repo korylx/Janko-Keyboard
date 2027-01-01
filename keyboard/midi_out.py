@@ -65,6 +65,7 @@ if winmm is not None:
 
 
 _lq_midi: ctypes.WinDLL | None = None
+_midi_services_probe_succeeded = False
 
 
 def canonical_port_name(port_name: str | None) -> str:
@@ -162,13 +163,17 @@ def _lq_error(dll: ctypes.WinDLL) -> str:
 
 
 def probe_windows_midi_services() -> None:
+    global _midi_services_probe_succeeded
     if not windows_build_supported():
         raise RuntimeError(
             "Linear QWERTY MIDI requires 64-bit Windows 11 25H2 or later."
         )
+    if _midi_services_probe_succeeded:
+        return
     dll = _load_lq_midi()
     if dll.lq_midi_probe() != 0:
         raise RuntimeError(_lq_error(dll))
+    _midi_services_probe_succeeded = True
 
 
 def _require_winmm() -> None:

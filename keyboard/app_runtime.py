@@ -14,7 +14,7 @@ from typing import Any, Callable
 
 from attackshark_analog import from_config as hall_reader_from_config
 from hook import KeyboardController
-from midi_out import MidiOut, list_outputs
+from midi_out import MidiOut
 from raw_mouse import RawMouseListener
 
 PM_REMOVE = 0x0001
@@ -43,9 +43,6 @@ def log_startup_banner(
     true_janko = bool(cfg.get("true_janko", False))
     root_note = int(cfg.get("root_note", 48))
     root_key = "`" if layout.strip().lower() == "extended_janko" else "1"
-    emit("MIDI outputs:")
-    for index, name in list_outputs():
-        emit(f"  {index}: {name}")
     if dual_channel:
         emit(
             f"Opened {cfg['port']!r} (device {midi.device_id}), "

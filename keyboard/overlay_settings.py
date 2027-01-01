@@ -364,7 +364,6 @@ class SettingsWindow:
         self._last_settings_sig: tuple[Any, ...] | None = None
 
         # Widget refs
-        self._port_box: Any = None
         self._chord_ch_spin: Any = None
         self._high_ch_spin: Any = None
         self._dual_ch_chk: Any = None
@@ -596,24 +595,6 @@ class SettingsWindow:
         midi_gb = QGroupBox("MIDI")
         midi_lay = QVBoxLayout(midi_gb)
         add_reset(midi_lay, "MIDI")
-
-        port_row = QHBoxLayout()
-        port_row.addWidget(QLabel("Port"))
-        port_box = QComboBox()
-        try:
-            from midi_out import list_outputs
-
-            port_box.addItems([name for _, name in list_outputs()])
-        except Exception:
-            pass
-        port_box.setMinimumWidth(240)
-        port_box.currentTextChanged.connect(
-            lambda t: None if self._syncing else self._controller.set_midi_port_name(t)
-        )
-        port_row.addWidget(port_box)
-        port_row.addStretch(1)
-        midi_lay.addLayout(port_row)
-        self._port_box = port_box
 
         ch_row = QHBoxLayout()
         ch_row.addWidget(QLabel("Low rows channel"))
@@ -1207,6 +1188,16 @@ class SettingsWindow:
     def sync_from_snapshot(self, snap: OverlaySnapshot, *, armed: bool) -> None:
         if not self.is_open():
             return
+        from PySide6.QtWidgets import QDoubleSpinBox, QLineEdit, QSpinBox
+
+        if self._win is not None:
+            for spin_type in (QSpinBox, QDoubleSpinBox):
+                for spin in self._win.findChildren(spin_type):
+                    if armed and spin.lineEdit().hasFocus():
+                        spin.interpretText()
+            for edit in self._win.findChildren(QLineEdit):
+                edit.setReadOnly(bool(armed))
+
         if self._armed_last != bool(armed):
             self._armed_last = bool(armed)
             if self._win is not None:
@@ -1260,7 +1251,6 @@ class SettingsWindow:
         settings_sig = (
             snap.high_row_octave_offset,
             snap.lower_row_octave_offset,
-            snap.settings_midi_port,
             snap.settings_midi_channel,
             snap.settings_channel_high_rows,
             snap.settings_dual_channel,
@@ -1326,8 +1316,6 @@ class SettingsWindow:
             want_low = f"{int(snap.lower_row_octave_offset):+d}"
             if want_low in ROW_OCTAVE_SEMITONE_CHOICES:
                 self._low_oct_box.setCurrentText(want_low)
-            if snap.settings_midi_port:
-                self._port_box.setCurrentText(snap.settings_midi_port)
             if not self._chord_ch_spin.hasFocus():
                 self._chord_ch_spin.setValue(int(snap.settings_midi_channel) + 1)
             if not self._high_ch_spin.hasFocus():
