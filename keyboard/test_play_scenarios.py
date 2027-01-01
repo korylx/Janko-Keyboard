@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 import unittest
 
 from controller_harness import PlaySession
@@ -136,6 +138,89 @@ class PlayScenarioTests(unittest.TestCase):
         self.assertEqual(len(self.session.midi.notes_on()), 1)
         self.session.release(VK_1)
         self.assertEqual(len(self.session.midi.notes_off()), 1)
+
+    def test_hall_input_paths_across_single_dual_and_mpe(self) -> None:
+        modes = (
+            ("single", dict(mpe=False, dual_channel=False)),
+            ("dual", dict(mpe=False, dual_channel=True)),
+            ("mpe", dict(mpe=True, dual_channel=False)),
+        )
+        for raw_note_on in (True, False):
+            for mode_name, mode in modes:
+                with self.subTest(raw_note_on=raw_note_on, mode=mode_name):
+                    session = PlaySession(
+                        hall=True,
+                        raw_note_on=raw_note_on,
+                        key_remaps={},
+                        **mode,
+                    )
+                    try:
+                        session.poll_hall()
+                        session.press(VK_1)
+                        if raw_note_on:
+                            self.assertEqual(session.midi.notes_on(), [])
+                            session.hall_raw(VK_1, 200)
+                            session.poll_hall()
+                        ons = session.midi.notes_on()
+                        self.assertEqual(len(ons), 1)
+                        note, channel = ons[0][1], ons[0][3]
+                        if raw_note_on:
+                            session.hall_raw(VK_1, 12)
+                        session.release(VK_1)
+                        self.assertIn(("note_off", note, 0, channel), session.events())
+                    finally:
+                        session.close()
+
+    def test_shipped_config_hall_mpe_aftertouch_and_sustain_work_together(self) -> None:
+        config_path = Path(__file__).resolve().parent / "packaging" / "ship" / "config.json"
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+        self.session = PlaySession.from_config(config)
+        self.assertTrue(self.session.controller.mpe)
+        self.assertTrue(self.session.controller._hall_enabled)
+        self.assertTrue(self.session.controller._aftertouch_enabled)
+        self.assertTrue(self.session.controller._space_pedal_enabled)
+        self.assertTrue(self.session.controller._scale_fun_keys)
+
+        self.session.poll_hall()
+        self.session.press(VK_1)
+        self.session.hall_raw(VK_1, 200)
+        self.session.poll_hall()
+        on = self.session.midi.notes_on()[0]
+        note, channel = on[1], on[3]
+        self.assertNotEqual(channel, 0)
+
+        self.session.hall_raw(VK_1, 700)
+        self.session.poll_hall()
+        self.assertTrue(
+            any(event[0] == "ch_at" and event[2] > 0 for event in self.session.events())
+        )
+
+        self.session.hall_raw(0x20, 500)
+        self.session.poll_hall()
+        self.session.hall_raw(VK_1, 12)
+        self.session.release(VK_1)
+        self.assertFalse(
+            any(event[0] == "note_off" and event[1] == note for event in self.session.events())
+        )
+        self.session.hall_raw(0x20, 12)
+        self.session.poll_hall()
+        self.session.advance(25)
+        self.session.poll_hall()
+        self.assertIn(("note_off", note, 0, channel), self.session.events())
+
+    def test_live_remap_change_releases_old_note_and_uses_new_action(self) -> None:
+        self.session = PlaySession(hall=False, mpe=False, key_remaps={})
+        self.session.press(VK_1)
+        note = self.session.midi.notes_on()[0][1]
+        self.session.controller.set_key_remap(
+            VK_1, {"action": "fixed_pitch", "note": 72}
+        )
+        self.assertIn(("note_off", note, 0, 0), self.session.events())
+        self.session.release(VK_1)
+        self.session.midi.clear()
+        self.session.press(VK_1)
+        self.assertEqual(self.session.midi.notes_on()[0][1], 72)
+        self.assertEqual(self.session.midi.notes_on()[0][3], 0)
 
     def test_janko_layout_plays_the_same_physical_key(self) -> None:
         self.session = PlaySession(hall=False, mpe=False, key_remaps={}, layout="janko")

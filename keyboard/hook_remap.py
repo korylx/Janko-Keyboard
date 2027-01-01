@@ -2,98 +2,16 @@
 
 from __future__ import annotations
 
-import threading
-import time
-from typing import Any
-
-import hook_clock
-from aftertouch_channel import AftertouchStroke, last_held_key_in_order
-from hall_expression import (
-    _HallCcBinding,
-    _HallPitchBinding,
-    compute_cc_for_binding,
-    compute_pitch_for_binding,
-    compute_pitch_semitones_for_binding,
-    hall_binding_release,
-    hall_binding_set_down,
-    hall_cc_binding_from_config,
-    hall_cc_value,
-)
-from hook_modifiers import (
-    VK_BACK,
-    VK_CAPITAL,
-    VK_CONTROL,
-    VK_DELETE,
-    VK_DOWN,
-    VK_ESCAPE,
-    VK_F1,
-    VK_F11,
-    VK_F12,
-    VK_LCONTROL,
-    VK_LEFT,
-    VK_LMENU,
-    VK_LSHIFT,
-    VK_LWIN,
-    VK_MENU,
-    VK_NEXT,
-    VK_PRIOR,
-    VK_RCONTROL,
-    VK_RETURN,
-    VK_RIGHT,
-    VK_RMENU,
-    VK_RSHIFT,
-    VK_RWIN,
-    VK_SCROLL,
-    VK_SHIFT,
-    VK_SPACE,
-    VK_TAB,
-    VK_UP,
-    LLKHF_UP,
-    _MODIFIER_LR,
-    canonical_modifier_vk,
-    modifier_event_vks,
-)
-from key_remaps import KeyRemap, default_key_remaps, is_protected_vk, key_remaps_to_config, parse_key_remap
-from key_remaps import key_remap_to_dict, parse_key_remaps_config
-from keymap import apply_bottom_rows_offset, offsets_for, parse_arm_chord_vk
-from scale_fun_keys import COLUMN_NUMBER_VKS, COLUMN_Q_VKS
-from velocity_sample import VelocityModel, clamp_velocity
+from hall_expression import _HallCcBinding, _HallPitchBinding, hall_binding_release
+from hook_modifiers import VK_SPACE
+from mouse_cc import PITCH_CENTER
 from travel_curve import TravelCurve
-from keymap import (
-    HIGH_ROW_VKS,
-    LOW_ROW_VKS,
-    lower_octave_shift_vks_for,
-    resolve_mapped_midi_note,
-    upper_octave_shift_vks_for,
-)
-from mpe_chord_slide import (
-    ActiveGlide,
-    MpeChordSlideSession,
-    OriginVoice,
-    PendingGlideBranch,
-    TargetKey,
-    WaitingGlideVoice,
-    build_slide_voices,
-    he_bottom_threshold,
-    he_slide_progress,
-    highest_sounding_pitch,
-    pick_closest_waiting_voice,
-    semitones_to_pb,
-    smooth_slide_progress,
-)
-from mouse_cc import PITCH_CENTER, PITCH_MAX
-from overlay_model import OverlaySnapshot
-from scale_fun_keys import scale_fun_degree_index, scale_fun_midi_at_index
-from strike_estimators import StrikeFeatures
-from strum import StrumSession, StrumStep, build_strum_schedule, sort_strum_targets
-from travel_curve import cc127_from_raw_range, pitch_bend_from_raw_range
 
 VK_F6 = 0x75
 VK_FN = 1033
 VK_OEM_3 = 0xC0
 VK_OEM_5 = 0xDC
 _OVERLAY_HALL_VKS = frozenset({VK_SPACE})
-
 
 class RemapMixin:
     def _release_remap_key_state(self, vk: int) -> None:

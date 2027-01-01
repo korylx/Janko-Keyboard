@@ -4,7 +4,7 @@ Context for AI agents working on this tree. **User-facing** setup and key maps l
 
 ## Local plans
 
-Plans belong in [`../context/plans/`](../context/plans/). Cursor plan files go in [`../context/plans/cursor/`](../context/plans/cursor/) under the same `.plan.md` name. If a tool writes the plan somewhere else, copy that file there before finishing. The workspace rule is [`../AGENTS.md`](../AGENTS.md); the folder layout is [`../context/README.md`](../context/README.md).
+Active plans belong in [`../context/active/`](../context/active/) with tool-neutral filenames; a plan is active while it is in that folder. Completed or archived plans belong in [`../context/plans/`](../context/plans/), where historical authoring-tool subfolders may remain. If a tool writes a plan elsewhere, move the canonical file into the appropriate folder before finishing. The workspace rule is [`../AGENTS.md`](../AGENTS.md); the folder layout is [`../context/README.md`](../context/README.md).
 
 ## What this is
 

@@ -125,6 +125,8 @@ class PlaySession:
         root_note: int = 48,
         strum_auto_fret_grace_ms: int = 100,
         hall_enabled: bool | None = None,
+        midi_channel: int = 0,
+        controller_options: dict[str, Any] | None = None,
     ) -> None:
         hook_clock.reset()
         self._patches = (
@@ -136,7 +138,7 @@ class PlaySession:
             item.start()
         from hook import KeyboardController
 
-        self.midi = RecordingMidi()
+        self.midi = RecordingMidi(midi_channel)
         self.hall = FakeHall() if hall or hall_enabled else None
         enabled = hall if hall_enabled is None else bool(hall_enabled)
         hall_effect = {
@@ -165,8 +167,56 @@ class PlaySession:
         )
         if key_remaps is not None:
             kwargs["key_remaps"] = key_remaps
+        if controller_options is not None:
+            kwargs.update(controller_options)
+        kwargs["hall_analog"] = self.hall
         self.controller = KeyboardController(self.midi, **kwargs)
         self.controller.enabled = True
+
+    @classmethod
+    def from_config(cls, config: dict[str, Any]) -> PlaySession:
+        """Build a session using the same controller settings as app_runtime."""
+        hall_effect = dict(config.get("hall_effect") or {})
+        hall_enabled = bool(hall_effect.get("enabled", False))
+        return cls(
+            hall=hall_enabled,
+            hall_enabled=hall_enabled,
+            raw_note_on=bool(hall_effect.get("raw_note_on", True)),
+            mpe=bool(config.get("mpe", False)),
+            dual_channel=bool(config.get("dual_channel", False)),
+            key_remaps=config.get("key_remaps"),
+            layout=str(config.get("layout", "extended_janko")),
+            root_note=int(config.get("root_note", 46)),
+            midi_channel=int(config.get("channel", 0)),
+            strum_auto_fret_grace_ms=int(config.get("strum_auto_fret_grace_ms", 100)),
+            controller_options={
+                "velocities": config.get("velocity", {}),
+                "true_janko": bool(config.get("true_janko", False)),
+                "channel_high_rows": int(config.get("channel_high_rows", 1)),
+                "chord_slide_ms": int(config.get("chord_slide_ms", 300)),
+                "chord_slide_smooth_ms": int(config.get("chord_slide_smooth_ms", 20)),
+                "legato_glide_grace_ms": int(config.get("legato_glide_grace_ms", 100)),
+                "legato_glide_finish_on_release": bool(
+                    config.get("legato_glide_finish_on_release", True)
+                ),
+                "freeze_cc_grace_ms": int(config.get("freeze_cc_grace_ms", 30)),
+                "freeze_cc_pickup_tolerance": int(
+                    config.get("freeze_cc_pickup_tolerance", 5)
+                ),
+                "strum_fast_ms": int(config.get("strum_fast_ms", 10)),
+                "strum_slow_ms": int(config.get("strum_slow_ms", 85)),
+                "strum_silent_fret": bool(config.get("strum_silent_fret", False)),
+                "mpe_pb_range": float(config.get("mpe_pb_range", 48.0)),
+                "hall_effect": hall_effect,
+                "aftertouch": config.get("aftertouch"),
+                "scale_fun_keys": config.get("scale_fun_keys"),
+                "space_pedal": config.get("space_pedal"),
+                "arm_chord_vk": config.get("arm_chord_vk", "a"),
+                "start_armed": bool(config.get("start_armed", True)),
+                "bottom_rows_semitones": int(config.get("bottom_rows_semitones", 2)),
+                "transpose": int(config.get("transpose", 0)),
+            },
+        )
 
     def close(self) -> None:
         for item in self._patches:
