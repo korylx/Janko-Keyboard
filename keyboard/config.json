@@ -9,7 +9,7 @@
   "start_armed": true,
   "channel": 0,
   "dual_channel": false,
-  "mpe": false,
+  "mpe": true,
   "chord_slide_ms": 150,
   "chord_slide_smooth_ms": 30,
   "mpe_pb_range": 48.0,
@@ -157,8 +157,8 @@
     "sharps_as_flats": true,
     "high_row_octave_offset": 0,
     "lower_row_octave_offset": 0,
-    "settings_x": 162,
-    "settings_y": 390,
+    "settings_x": 212,
+    "settings_y": 315,
     "settings_width": 1261,
     "settings_height": 648,
     "x": 822,
@@ -204,11 +204,6 @@
       "channel": null,
       "fixed_bend": false,
       "curve": "linear"
-    },
-    "32": {
-      "action": "sustain",
-      "target_rows": "both",
-      "sustain_mode": "binary"
     },
     "33": {
       "action": "pitch_bend",

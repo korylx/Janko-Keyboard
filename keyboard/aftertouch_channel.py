@@ -4,6 +4,16 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+
+
+@dataclass
+class AftertouchStroke:
+    stroke_peak: int = 0
+    press_ceiling: int = 0
+
+
+_AftertouchStroke = AftertouchStroke
 
 
 def last_held_key_in_order(

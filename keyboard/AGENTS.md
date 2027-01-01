@@ -2,6 +2,10 @@
 
 Context for AI agents working on this tree. **User-facing** setup and key maps live in [../README.md](../README.md)—link there instead of duplicating tables.
 
+## Local plans
+
+Plans belong in [`../context/plans/`](../context/plans/). Cursor plan files go in [`../context/plans/cursor/`](../context/plans/cursor/) under the same `.plan.md` name. If a tool writes the plan somewhere else, copy that file there before finishing. The workspace rule is [`../AGENTS.md`](../AGENTS.md); the folder layout is [`../context/README.md`](../context/README.md).
+
 ## What this is
 
 - **Windows-only** Python app: low-level keyboard/mouse hooks + optional hall-effect analog → **Linear QWERTY MIDI** (Windows MIDI Services loopback). Requires 64-bit Windows 11 25H2 or later. No loopMIDI or separate loopback install.
@@ -18,7 +22,11 @@ Context for AI agents working on this tree. **User-facing** setup and key maps l
 | `main.py`                                          | Argparse; GUI default; starts `MidiRuntime` + `AppWindow` or `--console`                 |
 | `app_runtime.py`                                   | Win32 message loop (~1 ms hall poll), hooks, raw input, cooperative `request_shutdown()` |
 | `status_sink.py`                                   | Thread-safe status buffer (console / future UI; unused in default GUI)                   |
-| `hook.py`                                          | `KeyboardController`: LL hooks, arm/disarm, notes, sustain, modifiers, cleanup           |
+| `hook.py`                                          | `KeyboardController`: construct, Win32 hook install/restore, public setters, `ingest_key`, `poll_hall`, `advance_ms`, `overlay_snapshot` |
+| `hook_input.py` / `hook_remap.py`                  | Key ingest, arm chord, modifiers; remap actions                                          |
+| `hook_notes.py` / `hook_hall.py`                   | Shared note start/stop and sustain; Hall poll and raw note-on                            |
+| `hook_expression.py` / `hook_overlay.py`           | Slide, glide, strum, aftertouch; overlay highlight snapshot                              |
+| `hook_clock.py`                                    | Shared monotonic/perf clock. Tests advance it with `advance_ms`                          |
 | `keymap.py`                                        | `extended_janko` / `janko` + `true_janko`; `parse_arm_chord_vk()`                        |
 | `config.json`                                      | Port, layout, hall_effect, velocity, `arm_chord_vk` (default `"a"`)                      |
 | `raw_mouse.py`                                     | Hidden window + Raw Input (mouse + keyboard), `on_key` → hook                            |
@@ -43,7 +51,7 @@ Context for AI agents working on this tree. **User-facing** setup and key maps l
 
 ## Control flow (armed)
 
-1. **`WH_KEYBOARD_LL`** → `KeyboardController._low_level` → `_handle_key` (swallow = return `1` from hook).
+1. **`WH_KEYBOARD_LL`** → `KeyboardController._low_level` → `_ingest_key` → `_handle_key` (swallow = return `1` from hook). Tests enter the same path through `ingest_key`.
 2. **Arm/disarm:** **Ctrl+Shift+** key from `arm_chord_vk` (default **A**), handled in `_handle_arm_chord_key` before the “disarmed pass-through” gate. **`start_armed`** (default **true**) sets initial `enabled`. **Caps is not the arm key**—it is a normal mapped note when armed.
 3. **Disarmed:** most keys pass through (`_handle_key` returns `False`); arm chord still swallowed on the arm VK.
 4. **Hall `raw_note_on`:** note **on** from analog/raw path; note **off** from hook key-up (`_hall_note_off_from_hook`) + watchdog. `GetAsyncKeyState` can lie when keys are swallowed—use `_hook_tracks_key_down` / `_key_switch_down_for_midi` where relevant.
@@ -69,6 +77,8 @@ Context for AI agents working on this tree. **User-facing** setup and key maps l
 11. **Python/hook edits do not need PyInstaller.** Rebuild `lq_midi.dll` only after changing `native/lq_midi/`.
 12. **Dual channel and MPE are mutually exclusive.** Dual channel sends top-hand notes on the low-rows channel and bottom-hand notes on the high-rows channel, including extended_janko Caps/Shift/Enter on the bottom hand. MPE allocates a member channel per note and wins if a config has both flags set. Enabling one mode turns the other off.
 13. **Sustain row targets live on keymap Sustain remaps** (`both` / `low` / `high`). Unmapped Space sustains both Dual channel rows. There is no Settings checkbox for Space sustain rows. In Dual channel, a released note stays held while sustain is active for that note's row channel, and the matching CC 64 is sent on each targeted row channel.
+14. **Hook timing reads `hook_clock`**, not `time.monotonic()` / `time.perf_counter()`. Key-down and Hall note-on share `_begin_sounding_note`. Turning latching Silent Fret off clears auto-fret grace immediately; grace after Strum release remains.
+15. **First launch calls `set_key_remaps`**, which applies the Hall or non-Hall default preset. Do not drop that method.
 
 ## Known limitations
 
@@ -98,7 +108,9 @@ Context for AI agents working on this tree. **User-facing** setup and key maps l
 python3 -m unittest discover -s . -p "test_*.py" -q
 ```
 
-Unit tests cover port-name migration (`test_midi_out.py`) and do not open the loopback. Hook integration, MIDI port lifetime, and Caps behavior require **manual test on Windows**:
+New controller playback checks use the front door in `controller_harness.PlaySession`: `press` / `release`, `hall_raw` then `poll_hall`, controller setters, `advance`, ordered MIDI `events`, and `snapshot().down_vks`. `test_press_checks.py` starts from a real key or Hall press; keep those assertions stable when internals move. `test_play_scenarios.py` covers default remaps, MIDI modes, Dual-channel sustain, live setting changes, Hall fallback, and layout. Older tests may still call `_ingest_key`; if a private move breaks one, retarget it to the front door. Do not loosen a press check to match new internals.
+
+Unit tests cover port-name migration (`test_midi_out.py`) and do not open the loopback. A Linux pass does not run the real Windows hook, Hall HID, Qt windows, loopback lifetime, or Ableton. Hook integration, MIDI port lifetime, and Caps behavior require **manual test on Windows**:
 
 1. `native\lq_midi\build.bat`, then `py -3 midi_smoke.py` — probe/open/send/close the loopback sender. The port stays after close.
 2. `run.bat` or `py -3 main.py` — one window, map visible if `overlay.enabled`. Device name in DAWs: `Linear QWERTY MIDI`.
