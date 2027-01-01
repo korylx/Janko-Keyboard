@@ -267,6 +267,26 @@ class LegatoGlideControllerTests(unittest.TestCase):
         self.assertEqual(ctl._held_notes[key], 48)
         self.assertNotIn(key, ctl._sustained)
 
+    def test_retrigger_sustained_key_uses_current_transpose(self) -> None:
+        ctl, midi, _raw = _make_controller(hall_ready=False)
+        ctl._active = True
+        vk = 0x31
+        key = (0, vk)
+        original = ctl._natural_note(vk, 0)
+        self.assertIsNotNone(original)
+        ctl._emit_new_note_on(vk, 0, original, 70)
+        ctl._held_notes.pop(key)
+        ctl._sustained[key] = original
+
+        ctl.set_transpose(ctl._transpose + 3)
+        expected = ctl._natural_note(vk, 0)
+        self.assertNotEqual(expected, original)
+        self.assertTrue(ctl._handle_note(vk, False, 0))
+
+        self.assertEqual(midi.note_on.call_count, 2)
+        self.assertEqual(midi.note_on.call_args.args[0], expected)
+        self.assertEqual(ctl._held_notes[key], expected)
+
     def test_glide_from_sustained_and_slide_captures_glide(self) -> None:
         ctl, midi, _raw = _make_controller(hall_ready=False, chord_slide_ms=200)
         ctl._active = True

@@ -27,10 +27,10 @@ Turns a US QWERTY keyboard into an expressive Janko MIDI controller. **Windows o
 ## Controls & Features
 
 - **Janko Keymap:** Each key to the right moves up **+2 semitones**; adjacent rows offset by **+1 semitone** (`1` = C3 at transpose 0). The live map shows every key's current pitch or action.
-- **Sustain:** **Space** sends MIDI sustain (CC 64) — on/off on standard keyboards, or continuous half-pedal on Hall-Effect keyboards.
+- **Sustain:** **Space** sends MIDI sustain (CC 64) — on/off on standard keyboards, or continuous half-pedal on Hall-Effect keyboards. Remap any key to **Sustain** and choose **Both rows**, **Low rows channel**, or **High rows channel**. Unmapped **Space** sustains both Dual channel rows. In Dual channel, **Low rows** is the top hand and **High rows** is the bottom hand; a note released while that row's sustain is down stays held until the sustain ends, and CC 64 is sent on each targeted row channel.
 - **Octave & Transpose:** Shift top and bottom rows independently in **App settings → Layout**, or use **Transpose** on the map window to shift pitch in place without moving the tonic key.
 - **Scale & RGB:** Use **Scale**, **Tonic**, and **RGB** on the map window to highlight in-scale notes on screen (and on compatible Hall-Effect keyboard LEDs).
-- **Remap Keys & Presets:** Click any key on the map (or open **App settings → Remap keys**) to assign **Pitch bend**, **CC** (including nonlinear/whammy curves), **Chord slide**, **Legato glide**, **Freeze CC**, **Octave shift**, or **Velocity** actions (`v = velocity`, e.g., `v=70` sets velocity and `v+24` / `v-24` shifts it), or switch presets.
+- **Remap Keys & Presets:** Click any key on the map (or open **App settings → Remap keys**) to assign **Sustain**, **Pitch bend**, **CC** (including nonlinear/whammy curves), **Chord slide**, **Legato glide**, **Freeze CC**, **Octave shift**, or **Velocity** actions (`v = velocity`, e.g., `v=70` sets velocity and `v+24` / `v-24` shifts it), or switch presets.
 - **MPE Chord Slide:** Hold a chord → press and hold the **Slide** key (`Left Arrow` on HE, `Right Shift` on standard) → play the next chord → release **Slide** to bend the whole chord smoothly. (On HE keyboards, pressing **Slide** deeper smoothly controls the bend.)
 - **Legato Glide:** Hold the **Glide** key (`Right Shift` on HE, `Left Arrow` on standard) → play a note → play the next note as you release the first → release **Glide**. Every released note automatically glides into the next.
 - **Freeze CC:** Press while holding CC keys to lock their values; release, then press back near the locked level to unfreeze and resume control.
@@ -43,7 +43,7 @@ On first launch, the app automatically chooses **Hall-Effect Default** if a comp
 
 Click **Settings…** on the map window to open **App settings** (changes save automatically; every section has a **Reset** button):
 
-- **MIDI:** Output port, **Low rows channel** / **High rows channel**, **Dual channel**, **Space sustains both rows**, and **MPE (channels 2–16)**.
+- **MIDI:** Output port, **Low rows channel** / **High rows channel**, **Dual channel** (top-hand notes on the low-rows channel, bottom-hand notes including Caps, Shift, and Enter on the high-rows channel), and **MPE (channels 2–16)**. Dual channel and MPE are alternative modes. Sustain row targets are set on each **Sustain** key in **Remap Keys**.
 - **Window:** **Always on top**, **Start armed**, and **Display sharps as flats**.
 - **Expression:** **Chord slide (ms)**, **Legato glide overlap grace (ms)**, **Finish legato glide on early key release**, **Freeze CC grace (ms)**, and **Freeze CC pickup tolerance**.
 - **Non-Hall-Effect Velocity:** **Mode** (`humanize` or `fixed`), **Baseline**, **Spread**, and **Correlation** (used when no Hall-Effect keyboard is active).

@@ -21,6 +21,9 @@ class _HallCcBinding:
     debug: bool = False
     invert: bool = False
     is_remap_cc: bool = False
+    mode: str = "continuous"
+    toggle_on: bool = False
+    toggle_rearmed: bool = True
     down: bool = False
     stroke_peak: int = 0
     press_ceiling: int = 0

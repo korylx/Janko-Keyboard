@@ -37,8 +37,8 @@ def builtin_presets() -> dict[str, dict[int, KeyRemap]]:
         BUILTIN_PRESET_DEFAULT: default_key_remaps(),
         BUILTIN_PRESET_HE: {
             32: KeyRemap(action="sustain", target_rows="both", sustain_mode="analog"),
-            VK_PRIOR: KeyRemap(action="pitch_bend", direction="up"),
-            VK_NEXT: KeyRemap(action="pitch_bend", direction="down"),
+            VK_PRIOR: KeyRemap(action="pitch_bend", direction="up", semitones_bend=2.0, channel=0),
+            VK_NEXT: KeyRemap(action="pitch_bend", direction="down", semitones_bend=2.0, channel=0),
             37: KeyRemap(action="chord_slide"),
             VK_DELETE: KeyRemap(action="freeze_cc"),
             118: KeyRemap(action="cc", cc=13),

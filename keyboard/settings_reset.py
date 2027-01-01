@@ -7,8 +7,8 @@ from typing import Any
 
 SETTINGS_DEFAULTS: dict[str, dict[str, Any]] = {
     "MIDI": {
-        "port": "Linear QWERTY MIDI", "channel": 0, "dual_channel": True,
-        "high_rows": 1, "space_both": True, "mpe": True, "mpe_pb_range": 48,
+        "port": "Linear QWERTY MIDI", "channel": 0, "dual_channel": False,
+        "high_rows": 1, "mpe": True, "mpe_pb_range": 48,
     },
     "Window": {"always_on_top": False, "start_armed": True, "sharps_as_flats": True},
     "Expression": {
@@ -16,6 +16,9 @@ SETTINGS_DEFAULTS: dict[str, dict[str, Any]] = {
         "chord_slide_ms": 100, "chord_slide_smooth_ms": 30, "legato_glide_grace_ms": 200,
         "legato_glide_finish_on_release": True,
         "freeze_cc_grace_ms": 300, "freeze_cc_pickup_tolerance": 10,
+        "strum_fast_ms": 10, "strum_slow_ms": 85,
+        "strum_auto_fret_grace_ms": 100,
+        "strum_silent_fret": False,
         "continuous_deadzone": 0.1,
         "space_enabled": True, "space_invert": False,
         "hall_enabled": True, "manual_kb_rgb": False,
@@ -58,7 +61,6 @@ def apply_settings_reset(controller: Any, panel: str | None = None) -> tuple[str
             controller.set_midi_channel(d["channel"])
             controller.set_dual_channel(d["dual_channel"])
             controller.set_channel_high_rows(d["high_rows"])
-            controller.set_space_sustain_both(d["space_both"])
             controller.set_mpe_enabled(d["mpe"])
             controller.set_mpe_pb_range(d["mpe_pb_range"])
         elif name == "Window":
@@ -79,6 +81,10 @@ def apply_settings_reset(controller: Any, panel: str | None = None) -> tuple[str
             )
             controller.set_freeze_cc_grace_ms(d["freeze_cc_grace_ms"])
             controller.set_freeze_cc_pickup_tolerance(d["freeze_cc_pickup_tolerance"])
+            controller.set_strum_fast_ms(d["strum_fast_ms"])
+            controller.set_strum_slow_ms(d["strum_slow_ms"])
+            controller.set_strum_auto_fret_grace_ms(d["strum_auto_fret_grace_ms"])
+            controller.set_strum_silent_fret(d["strum_silent_fret"])
             controller.set_continuous_deadzone(d["continuous_deadzone"])
             controller.set_space_pedal_enabled(d["space_enabled"])
             controller.set_space_pedal_invert(d["space_invert"])

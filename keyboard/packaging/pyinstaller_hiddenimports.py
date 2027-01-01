@@ -17,6 +17,7 @@ APP_MODULES: tuple[str, ...] = (
     "key_remaps",
     "remap_presets",
     "mpe_chord_slide",
+    "strum",
     "hook_modifiers",
     "hook",
     "keymap",

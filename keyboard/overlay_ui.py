@@ -211,7 +211,7 @@ class AppWindow:
 
     def _mainloop(self) -> None:
         import sys
-        from PySide6.QtCore import QTimer, Qt
+        from PySide6.QtCore import QEvent, QObject, QTimer, Qt
         from PySide6.QtWidgets import (
             QApplication,
             QCheckBox,
@@ -322,6 +322,28 @@ class AppWindow:
         transpose_spin.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         ctrl_row.addWidget(transpose_spin)
 
+        class _TransposeArrowFilter(QObject):
+            def __init__(self, spin: QSpinBox) -> None:
+                super().__init__(spin.lineEdit())
+                self._spin = spin
+
+            def eventFilter(self, watched: Any, event: Any) -> bool:
+                if (
+                    watched is self._spin.lineEdit()
+                    and event.type() == QEvent.Type.KeyPress
+                    and watched.isReadOnly()
+                    and event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down)
+                ):
+                    self._spin.setValue(
+                        self._spin.value()
+                        + (1 if event.key() == Qt.Key.Key_Up else -1)
+                    )
+                    return True
+                return False
+
+        _transpose_arrow_filter = _TransposeArrowFilter(transpose_spin)
+        transpose_spin.lineEdit().installEventFilter(_transpose_arrow_filter)
+
         def open_settings_tab(tab: str) -> None:
             try:
                 settings_win.open_or_raise(root, tab=tab)
@@ -344,6 +366,7 @@ class AppWindow:
 
         def open_setup_guide(*, first_launch: bool = False) -> None:
             try:
+                self._controller.set_armed(False)
                 from setup_wizard import show_setup_wizard
 
                 show_setup_wizard(root, self._controller, first_launch=first_launch)
@@ -428,7 +451,13 @@ class AppWindow:
                 want_tonic = choices[int(snap.scale_tonic_pc) % 12]
                 if tonic_box.currentText() != want_tonic:
                     tonic_box.setCurrentText(want_tonic)
-                if not transpose_spin.hasFocus() and transpose_spin.value() != int(snap.transpose):
+                if snap.armed:
+                    if app.focusWidget() is transpose_spin.lineEdit():
+                        transpose_spin.interpretText()
+                    transpose_spin.lineEdit().setReadOnly(True)
+                else:
+                    transpose_spin.lineEdit().setReadOnly(False)
+                if app.focusWidget() is not transpose_spin.lineEdit() and transpose_spin.value() != int(snap.transpose):
                     transpose_spin.setValue(int(snap.transpose))
                 if rgb_chk.isChecked() != bool(snap.scale_light_enabled):
                     rgb_chk.setChecked(bool(snap.scale_light_enabled))

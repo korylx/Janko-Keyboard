@@ -46,7 +46,7 @@ def log_startup_banner(
     if dual_channel:
         emit(
             f"Opened {cfg['port']!r} (device {midi.device_id}), "
-            f"chords ch {midi.channel + 1}, lead ch {channel_high_rows + 1}"
+            f"top rows ch {midi.channel + 1}, bottom rows ch {channel_high_rows + 1}"
         )
     else:
         emit(f"Opened {cfg['port']!r} (device {midi.device_id}), channel {midi.channel + 1}")
@@ -100,8 +100,8 @@ def log_startup_banner(
         emit("  Velocity      Tap F7–F12 for sticky presets (see config velocity.presets)")
     if dual_channel:
         emit(
-            f"  Dual channel  number+Q → ch {midi.channel + 1}, "
-            f"A–Z letters → ch {channel_high_rows + 1} (not Tab/Caps/Shift notes)"
+            f"  Dual channel  top rows → ch {midi.channel + 1}, "
+            f"bottom rows → ch {channel_high_rows + 1}"
         )
     emit("  Ctrl+Shift+M  Show / hide keyboard map")
     emit("  Close window  Quit application")
@@ -295,9 +295,9 @@ class MidiRuntime:
         emit = self._on_status
 
         channel = int(cfg.get("channel", 0))
-        dual_channel = bool(cfg.get("dual_channel", False))
+        mpe = bool(cfg.get("mpe", False))
+        dual_channel = bool(cfg.get("dual_channel", False)) and not mpe
         channel_high_rows = int(cfg.get("channel_high_rows", 1))
-        space_sustain_both = bool(cfg.get("space_sustain_both", True))
         extra: list[int] = [channel_high_rows] if dual_channel else []
 
         from midi_out import canonical_port_name
@@ -351,8 +351,7 @@ class MidiRuntime:
             true_janko=bool(cfg.get("true_janko", False)),
             dual_channel=dual_channel,
             channel_high_rows=channel_high_rows,
-            space_sustain_both=space_sustain_both,
-            mpe=bool(cfg.get("mpe", False)),
+            mpe=mpe,
             chord_slide_ms=int(cfg.get("chord_slide_ms", 300)),
             chord_slide_smooth_ms=int(cfg.get("chord_slide_smooth_ms", 20)),
             legato_glide_grace_ms=int(cfg.get("legato_glide_grace_ms", 100)),
@@ -361,6 +360,12 @@ class MidiRuntime:
             ),
             freeze_cc_grace_ms=int(cfg.get("freeze_cc_grace_ms", 30)),
             freeze_cc_pickup_tolerance=int(cfg.get("freeze_cc_pickup_tolerance", 5)),
+            strum_fast_ms=int(cfg.get("strum_fast_ms", 10)),
+            strum_slow_ms=int(cfg.get("strum_slow_ms", 85)),
+            strum_auto_fret_grace_ms=int(
+                cfg.get("strum_auto_fret_grace_ms", 100)
+            ),
+            strum_silent_fret=bool(cfg.get("strum_silent_fret", False)),
             mpe_pb_range=float(cfg.get("mpe_pb_range", 48.0)),
             hall_analog=hall_reader,
             hall_effect=hall_cfg,

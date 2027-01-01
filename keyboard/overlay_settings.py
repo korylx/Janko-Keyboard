@@ -362,12 +362,12 @@ class SettingsWindow:
         self._armed_last: bool | None = None
         self._last_he_ui_state: tuple[bool, bool, bool] | None = None
         self._last_settings_sig: tuple[Any, ...] | None = None
+        self._keyboard_input_guard: Any = None
 
         # Widget refs
         self._chord_ch_spin: Any = None
         self._high_ch_spin: Any = None
         self._dual_ch_chk: Any = None
-        self._space_both_chk: Any = None
         self._mpe_chk: Any = None
         self._mpe_pb_range_spin: Any = None
         self._topmost_chk: Any = None
@@ -378,6 +378,10 @@ class SettingsWindow:
         self._legato_finish_chk: Any = None
         self._freeze_grace_spin: Any = None
         self._freeze_tol_spin: Any = None
+        self._strum_fast_spin: Any = None
+        self._strum_slow_spin: Any = None
+        self._strum_auto_fret_grace_spin: Any = None
+        self._strum_silent_chk: Any = None
 
         self._vel_mode_box: Any = None
         self._vel_base_spin: Any = None
@@ -473,6 +477,7 @@ class SettingsWindow:
     def _build(self, _parent: Any) -> None:
         from PySide6.QtCore import Qt
         from PySide6.QtWidgets import (
+            QApplication,
             QCheckBox,
             QComboBox,
             QDoubleSpinBox,
@@ -486,6 +491,75 @@ class SettingsWindow:
             QVBoxLayout,
             QWidget,
         )
+
+        class _ArmedKeyboardInputGuard(QWidget):
+            _BLOCKED_EVENT_NAMES = {
+                "KeyPress",
+                "KeyRelease",
+                "InputMethod",
+                "ShortcutOverride",
+                "Shortcut",
+            }
+
+            def __init__(self, window: Any) -> None:
+                super().__init__(window)
+                self._window = window
+                self._armed = False
+                self._combos = list(window.findChildren(QComboBox))
+                self._popup_roots: list[Any] = []
+                for combo in self._combos:
+                    try:
+                        view = combo.view()
+                        self._popup_roots.extend(
+                            (view, view.viewport(), view.window())
+                        )
+                    except Exception:
+                        pass
+
+            def _in_settings_scope(self, watched: Any) -> bool:
+                current = watched
+                for _ in range(32):
+                    if current is None:
+                        return False
+                    if current is self._window:
+                        return True
+                    if any(current is root for root in self._popup_roots):
+                        return True
+                    try:
+                        current = current.parent()
+                    except Exception:
+                        return False
+                return False
+
+            def set_armed(self, armed: bool) -> None:
+                want = bool(armed)
+                if self._armed == want:
+                    return
+                self._armed = want
+                if not want:
+                    return
+                for combo in self._combos:
+                    try:
+                        combo.hidePopup()
+                    except Exception:
+                        pass
+                try:
+                    focus = QApplication.focusWidget()
+                    if focus is not None and self._in_settings_scope(focus):
+                        focus.clearFocus()
+                except Exception:
+                    pass
+
+            def eventFilter(self, watched: Any, event: Any) -> bool:
+                if not self._armed or not self._in_settings_scope(watched):
+                    return False
+                try:
+                    event_name = getattr(event.type(), "name", "")
+                    if callable(event_name):
+                        event_name = event_name()
+                    return str(event_name) in self._BLOCKED_EVENT_NAMES
+                except Exception:
+                    return False
 
         class _Win(QWidget):
             def __init__(self, on_hide_cb: Callable[[], None]) -> None:
@@ -623,14 +697,6 @@ class SettingsWindow:
         self._high_ch_spin = high_ch_spin
 
         ch_row2 = QHBoxLayout()
-        space_both_chk = QCheckBox("Space sustains both rows (off = low rows only)")
-        space_both_chk.setChecked(True)
-        space_both_chk.toggled.connect(
-            lambda c: None if self._syncing else self._controller.set_space_sustain_both(c)
-        )
-        ch_row2.addWidget(space_both_chk)
-        self._space_both_chk = space_both_chk
-
         mpe_chk = QCheckBox("MPE (channels 2–16)")
         mpe_chk.toggled.connect(
             lambda c: None if self._syncing else self._controller.set_mpe_enabled(c)
@@ -654,9 +720,11 @@ class SettingsWindow:
 
         midi_lay.addWidget(
             _muted_note(
-                "MIDI channels let different channels control different instruments independently, "
-                "so the low rows and high rows can play two instruments simultaneously (Dual channel). "
-                "MPE assigns each held note its own channel (2–16) with channel 1 as master for per-key modulation and aftertouch."
+                "Dual channel sends the top rows on the Low rows channel and the bottom rows on the High rows channel, "
+                "so each hand can play its own instrument. "
+                "MPE assigns each held note its own channel (2–16) with channel 1 as master for per-key modulation and aftertouch. "
+                "Dual channel and MPE are alternative modes: turning one on turns the other off. "
+                "Sustain row targets live on each Sustain key in Remap Keys."
             )
         )
         midi_lay.addWidget(
@@ -1070,6 +1138,60 @@ class SettingsWindow:
             )
         )
 
+        ex_row4 = QHBoxLayout()
+        ex_row4.addWidget(QLabel("Strum min gap (fast, ms)"))
+        strum_fast_spin = QSpinBox()
+        strum_fast_spin.setRange(1, 200)
+        strum_fast_spin.setSingleStep(2)
+        strum_fast_spin.setValue(10)
+        strum_fast_spin.valueChanged.connect(
+            lambda v: None if self._syncing else self._controller.set_strum_fast_ms(v)
+        )
+        ex_row4.addWidget(strum_fast_spin)
+        self._strum_fast_spin = strum_fast_spin
+
+        ex_row4.addWidget(QLabel("Strum max gap (slow, ms)"))
+        strum_slow_spin = QSpinBox()
+        strum_slow_spin.setRange(5, 500)
+        strum_slow_spin.setSingleStep(5)
+        strum_slow_spin.setValue(85)
+        strum_slow_spin.valueChanged.connect(
+            lambda v: None if self._syncing else self._controller.set_strum_slow_ms(v)
+        )
+        ex_row4.addWidget(strum_slow_spin)
+        self._strum_slow_spin = strum_slow_spin
+
+        ex_row5 = QHBoxLayout()
+        ex_row5.addWidget(QLabel("Strum auto-fret grace after release (ms)"))
+        strum_auto_fret_grace_spin = QSpinBox()
+        strum_auto_fret_grace_spin.setRange(0, 500)
+        strum_auto_fret_grace_spin.setSingleStep(10)
+        strum_auto_fret_grace_spin.setValue(100)
+        strum_auto_fret_grace_spin.valueChanged.connect(
+            lambda v: None
+            if self._syncing
+            else self._controller.set_strum_auto_fret_grace_ms(v)
+        )
+        ex_row5.addWidget(strum_auto_fret_grace_spin)
+        ex_row5.addStretch(1)
+        self._strum_auto_fret_grace_spin = strum_auto_fret_grace_spin
+
+        strum_silent_chk = QCheckBox("Always silent fret")
+        strum_silent_chk.toggled.connect(
+            lambda c: None if self._syncing else self._controller.set_strum_silent_fret(c)
+        )
+        ex_row4.addWidget(strum_silent_chk)
+        self._strum_silent_chk = strum_silent_chk
+        ex_row4.addStretch(1)
+        expr_lay.addLayout(ex_row4)
+        expr_lay.addLayout(ex_row5)
+        expr_lay.addWidget(
+            _muted_note(
+                "Strum: Remap keys to Strum (Low->High / High->Low). Quick presses strum near min gap; light/slow presses strum near max gap. "
+                "Strummed notes release when their chord keys or the Strum key is released (unless sustained). After Strum release, auto-fret mode stays active for the grace period; hold a strum key before fretting or remap a Strum Silent Fret key to fret silently."
+            )
+        )
+
         expr_he_host = QWidget()
         expr_he_lay = QVBoxLayout(expr_he_host)
         expr_he_lay.setContentsMargins(0, 4, 0, 0)
@@ -1185,18 +1307,24 @@ class SettingsWindow:
         body.addStretch(1)
         disable_wheel_on_inputs(win)
 
+        self._keyboard_input_guard = _ArmedKeyboardInputGuard(win)
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self._keyboard_input_guard)
+
     def sync_from_snapshot(self, snap: OverlaySnapshot, *, armed: bool) -> None:
         if not self.is_open():
             return
-        from PySide6.QtWidgets import QDoubleSpinBox, QLineEdit, QSpinBox
 
-        if self._win is not None:
+        if armed and self._armed_last is False and self._win is not None:
+            from PySide6.QtWidgets import QDoubleSpinBox, QSpinBox
+
             for spin_type in (QSpinBox, QDoubleSpinBox):
                 for spin in self._win.findChildren(spin_type):
-                    if armed and spin.lineEdit().hasFocus():
+                    if spin.lineEdit().hasFocus():
                         spin.interpretText()
-            for edit in self._win.findChildren(QLineEdit):
-                edit.setReadOnly(bool(armed))
+        if self._keyboard_input_guard is not None:
+            self._keyboard_input_guard.set_armed(armed)
 
         if self._armed_last != bool(armed):
             self._armed_last = bool(armed)
@@ -1254,7 +1382,6 @@ class SettingsWindow:
             snap.settings_midi_channel,
             snap.settings_channel_high_rows,
             snap.settings_dual_channel,
-            snap.settings_space_sustain_both,
             snap.settings_mpe,
             snap.settings_mpe_pb_range,
             snap.settings_overlay_always_on_top,
@@ -1272,6 +1399,10 @@ class SettingsWindow:
             snap.settings_legato_glide_finish_on_release,
             snap.settings_freeze_cc_grace_ms,
             snap.settings_freeze_cc_pickup_tolerance,
+            snap.settings_strum_fast_ms,
+            snap.settings_strum_slow_ms,
+            snap.settings_strum_auto_fret_grace_ms,
+            snap.settings_strum_silent_fret,
             snap.continuous_deadzone,
             snap.settings_space_pedal_enabled,
             snap.settings_space_pedal_invert,
@@ -1321,7 +1452,6 @@ class SettingsWindow:
             if not self._high_ch_spin.hasFocus():
                 self._high_ch_spin.setValue(int(snap.settings_channel_high_rows) + 1)
             self._dual_ch_chk.setChecked(bool(snap.settings_dual_channel))
-            self._space_both_chk.setChecked(bool(snap.settings_space_sustain_both))
             self._mpe_chk.setChecked(bool(snap.settings_mpe))
             if not self._mpe_pb_range_spin.hasFocus():
                 self._mpe_pb_range_spin.setValue(int(round(snap.settings_mpe_pb_range)))
@@ -1338,6 +1468,15 @@ class SettingsWindow:
                 self._freeze_grace_spin.setValue(int(snap.settings_freeze_cc_grace_ms))
             if not self._freeze_tol_spin.hasFocus():
                 self._freeze_tol_spin.setValue(int(snap.settings_freeze_cc_pickup_tolerance))
+            if not self._strum_fast_spin.hasFocus():
+                self._strum_fast_spin.setValue(int(snap.settings_strum_fast_ms))
+            if not self._strum_slow_spin.hasFocus():
+                self._strum_slow_spin.setValue(int(snap.settings_strum_slow_ms))
+            if not self._strum_auto_fret_grace_spin.hasFocus():
+                self._strum_auto_fret_grace_spin.setValue(
+                    int(snap.settings_strum_auto_fret_grace_ms)
+                )
+            self._strum_silent_chk.setChecked(bool(snap.settings_strum_silent_fret))
 
             self._vel_mode_box.setCurrentText(str(snap.settings_vel_mode))
             if not self._vel_base_spin.hasFocus():

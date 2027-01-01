@@ -35,7 +35,7 @@ Context for AI agents working on this tree. **User-facing** setup and key maps l
 
 **UI split:** Main row = scale, tonic, transpose, RGB, **Settings…**, **Remap Keys…** (opens `SettingsWindow` on the Remap Keys tab). Rare/setup lives in `SettingsWindow`; do not cram calibration histogram or per-key CC/bend controls back onto the map strip.
 
-**Config persistence:** `KeyboardController.bind_config_storage()` + `_persist_config()`. Settings, `key_remaps`, and main-map scale/RGB/octaves save to `config.json`. Strike cal always persisted under `hall_effect.strike.calibration`. **MIDI `port`** is saved but needs **app restart**; channel/dual_channel update `MidiOut` at runtime. Empty or legacy `loopMIDI Port` values migrate to `Linear QWERTY MIDI`. The Windows loopback stays after the app closes. If save succeeds, it also returns after reboot.
+**Config persistence:** `KeyboardController.bind_config_storage()` + `_persist_config()`. Settings, `key_remaps`, and main-map scale/RGB/octaves save to `config.json`. Strike cal always persisted under `hall_effect.strike.calibration`. **MIDI `port`** is saved but needs **app restart**; channel/dual_channel update `MidiOut` at runtime. Dual channel and MPE cannot both be active. Empty or legacy `loopMIDI Port` values migrate to `Linear QWERTY MIDI`. The Windows loopback stays after the app closes. If save succeeds, it also returns after reboot.
 
 **Hall strike (current design):** `stroke_max_ms` motion-anchored mean speed → MIDI; depth/accel/modes removed as noise. Cal **replaces** default curve when enabled. Shipped `config.json` may include factory `knots`.
 
@@ -67,6 +67,8 @@ Context for AI agents working on this tree. **User-facing** setup and key maps l
 9. **Loopback lifetime** belongs to Windows MIDI Services, not the app process. `lq_midi_probe` / `lq_midi_open` reuse or create it. `lq_midi_close` disconnects the sender and leaves the loopback in place. Prefer the basic MIDI 1.0 loopback when that transport is available; otherwise use the in-box MIDI 2.0 pair, with Ableton listening on `Linear QWERTY MIDI` and the app sending to `Linear QWERTY Out`. Keep unique ids `linearqwertymidi`, `linearqwertymidia`, and `linearqwertymidib`. Try to save the loopback; if save is denied, keep the running port and do not fail send.
 10. **C++/WinRT:** `lq_midi.cpp` must include the generated loopback and ServiceConfig headers, plus `<winrt/Windows.Foundation.Collections.h>`.
 11. **Python/hook edits do not need PyInstaller.** Rebuild `lq_midi.dll` only after changing `native/lq_midi/`.
+12. **Dual channel and MPE are mutually exclusive.** Dual channel sends top-hand notes on the low-rows channel and bottom-hand notes on the high-rows channel, including extended_janko Caps/Shift/Enter on the bottom hand. MPE allocates a member channel per note and wins if a config has both flags set. Enabling one mode turns the other off.
+13. **Sustain row targets live on keymap Sustain remaps** (`both` / `low` / `high`). Unmapped Space sustains both Dual channel rows. There is no Settings checkbox for Space sustain rows. In Dual channel, a released note stays held while sustain is active for that note's row channel, and the matching CC 64 is sent on each targeted row channel.
 
 ## Known limitations
 

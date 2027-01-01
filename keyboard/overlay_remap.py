@@ -7,6 +7,7 @@ from typing import Any
 from key_remaps import (
     KeyRemap,
     is_protected_vk,
+    midi_note_name,
     next_unused_cc,
     parse_key_remap,
     parse_key_remaps_config,
@@ -16,6 +17,7 @@ from overlay_model import (
     KEYS,
     OverlaySnapshot,
     VK_SPACE,
+    _live_midi,
     key_labels,
 )
 from overlay_ui import KeyboardMapWidget
@@ -37,6 +39,7 @@ from scale_rgb import remap_led_and_overlay_colors
 
 _ACTION_CHOICES: tuple[tuple[str, str], ...] = (
     ("pitch", "Pitch (Default)"),
+    ("fixed_pitch", "Fixed Pitch (No Transpose)"),
     ("oct_-2", "\u22122 Octave"),
     ("oct_-1", "\u22121 Octave"),
     ("oct_+1", "+1 Octave"),
@@ -47,6 +50,9 @@ _ACTION_CHOICES: tuple[tuple[str, str], ...] = (
     ("chord_slide", "MPE Chord Slide"),
     ("legato_glide", "Legato Glide"),
     ("freeze_cc", "Freeze CC"),
+    ("strum_up", "Strum (Low \u2192 High)"),
+    ("strum_down", "Strum (High \u2192 Low)"),
+    ("strum_fret", "Strum Silent Fret"),
     ("velocity_set", "Set Baseline Velocity"),
     ("velocity_delta", "Temp Velocity +/-"),
     ("off", "Off (Disabled)"),
@@ -77,6 +83,14 @@ _SUS_MODE_CHOICES: tuple[tuple[str, str], ...] = (
 _SUS_MODE_LABEL_BY_ID = dict(_SUS_MODE_CHOICES)
 _SUS_MODE_ID_BY_LABEL = {label: mid for mid, label in _SUS_MODE_CHOICES}
 
+_CC_MODE_CHOICES: tuple[tuple[str, str], ...] = (
+    ("continuous", "Continuous (HE analog)"),
+    ("momentary", "Momentary (127 / 0)"),
+    ("toggle", "Toggle (Latch 0 \u2194 127)"),
+)
+_CC_MODE_LABEL_BY_ID = dict(_CC_MODE_CHOICES)
+_CC_MODE_ID_BY_LABEL = {label: mid for mid, label in _CC_MODE_CHOICES}
+
 
 def remap_fill_and_edge(remap: KeyRemap | None) -> tuple[str, str]:
     """Return distinct (fill, outline) colors for a remapped key."""
@@ -84,6 +98,10 @@ def remap_fill_and_edge(remap: KeyRemap | None) -> tuple[str, str]:
     if resolved is not None:
         return resolved[1], resolved[2]
     return KEY_BG, KEY_EDGE
+
+
+def _pitch_choice_label(note: int, sharps_as_flats: bool = False) -> str:
+    return f"{midi_note_name(note, sharps_as_flats)} ({int(note)})"
 
 
 class KeyRemapPanel:
@@ -108,6 +126,7 @@ class KeyRemapPanel:
         self._sus_row_box: Any = None
         self._sus_mode_box: Any = None
         self._cc_spin: Any = None
+        self._cc_mode_box: Any = None
         self._cc_ch_box: Any = None
         self._cc_inv_chk: Any = None
         self._cc_curve_box: Any = None
@@ -119,6 +138,12 @@ class KeyRemapPanel:
         self._vel_set_spin: Any = None
         self._vel_delta_spin: Any = None
         self._vel_row_box: Any = None
+        self._fp_pitch_box: Any = None
+        self._fp_note_spin: Any = None
+        self._fp_ch_box: Any = None
+        self._fp_latch_chk: Any = None
+        self._fp_flats: bool | None = None
+        self._sf_latch_chk: Any = None
 
     def is_open(self) -> bool:
         return self._map_widget is not None
@@ -161,9 +186,12 @@ class KeyRemapPanel:
         for color, edge, text in (
             (KEY_BG, SEL_OUTLINE, "Selected"),
             (*remap_fill_and_edge(KeyRemap(action="pitch_bend")), "Pitch Bend / CC"),
+            (*remap_fill_and_edge(KeyRemap(action="fixed_pitch")), "Fixed Pitch"),
             (*remap_fill_and_edge(KeyRemap(action="chord_slide")), "Slide"),
             (*remap_fill_and_edge(KeyRemap(action="legato_glide")), "Glide"),
             (*remap_fill_and_edge(KeyRemap(action="freeze_cc")), "Freeze CC"),
+            (*remap_fill_and_edge(KeyRemap(action="strum_up")), "Strum"),
+            (*remap_fill_and_edge(KeyRemap(action="strum_fret")), "Fret Mute"),
             (*remap_fill_and_edge(KeyRemap(action="octave_shift")), "Meta"),
             (*remap_fill_and_edge(KeyRemap(action="off")), "Off"),
         ):
@@ -262,7 +290,7 @@ class KeyRemapPanel:
         sus_page = QWidget()
         sus_lay = QHBoxLayout(sus_page)
         sus_lay.setContentsMargins(0, 0, 0, 0)
-        sus_lay.addWidget(QLabel("Channel:"))
+        sus_lay.addWidget(QLabel("Rows:"))
         sus_row_box = QComboBox()
         sus_row_box.addItems([lbl for _, lbl in _SUS_ROW_CHOICES])
         sus_row_box.currentTextChanged.connect(lambda _t: self._on_editor_change())
@@ -289,6 +317,11 @@ class KeyRemapPanel:
         cc_spin.setValue(11)
         cc_spin.valueChanged.connect(lambda _v: self._on_editor_change())
         cc_lay.addWidget(cc_spin)
+        cc_lay.addWidget(QLabel("Mode:"))
+        cc_mode_box = QComboBox()
+        cc_mode_box.addItems([lbl for _, lbl in _CC_MODE_CHOICES])
+        cc_mode_box.currentTextChanged.connect(lambda _t: self._on_editor_change())
+        cc_lay.addWidget(cc_mode_box)
         cc_lay.addWidget(QLabel("Channel:"))
         cc_ch_box = QComboBox()
         cc_ch_box.addItems(ch_choices)
@@ -304,6 +337,7 @@ class KeyRemapPanel:
         cc_lay.addWidget(cc_curve_box)
         cc_lay.addStretch(1)
         self._cc_spin = cc_spin
+        self._cc_mode_box = cc_mode_box
         self._cc_ch_box = cc_ch_box
         self._cc_inv_chk = cc_inv_chk
         self._cc_curve_box = cc_curve_box
@@ -328,7 +362,8 @@ class KeyRemapPanel:
         pb_lay.addWidget(pb_semi_spin)
         pb_lay.addWidget(QLabel("Channel:"))
         pb_ch_box = QComboBox()
-        pb_ch_box.addItems(ch_choices)
+        pb_ch_box.addItems(["Auto (MPE)"] + [str(i) for i in range(1, 17)])
+        pb_ch_box.setCurrentText("1")
         pb_ch_box.currentTextChanged.connect(lambda _t: self._on_editor_change())
         pb_lay.addWidget(pb_ch_box)
         pb_fixed_chk = QCheckBox("Binary (full bend)")
@@ -383,6 +418,59 @@ class KeyRemapPanel:
         self._vel_row_box = vel_row_box
         self._opt_index_by_aid["velocity_delta"] = opts_stack.addWidget(vd_page)
 
+        # 7: fixed_pitch
+        fp_page = QWidget()
+        fp_lay = QHBoxLayout(fp_page)
+        fp_lay.setContentsMargins(0, 0, 0, 0)
+        fp_lay.addWidget(QLabel("Pitch:"))
+        fp_pitch_box = QComboBox()
+        fp_pitch_box.addItems([_pitch_choice_label(n, False) for n in range(128)])
+        fp_pitch_box.setCurrentIndex(60)
+        fp_pitch_box.setMinimumWidth(115)
+        fp_pitch_box.currentIndexChanged.connect(self._on_fp_pitch_index_changed)
+        fp_lay.addWidget(fp_pitch_box)
+        fp_lay.addWidget(QLabel("MIDI #:"))
+        fp_note_spin = QSpinBox()
+        fp_note_spin.setRange(0, 127)
+        fp_note_spin.setValue(60)
+        fp_note_spin.valueChanged.connect(self._on_fp_note_spin_changed)
+        fp_lay.addWidget(fp_note_spin)
+        fp_lay.addWidget(QLabel("Channel:"))
+        fp_ch_box = QComboBox()
+        fp_ch_box.addItems(ch_choices)
+        fp_ch_box.currentTextChanged.connect(lambda _t: self._on_editor_change())
+        fp_lay.addWidget(fp_ch_box)
+        fp_latch_chk = QCheckBox("Toggle (Latch)")
+        fp_latch_chk.toggled.connect(lambda _c: self._on_editor_change())
+        fp_lay.addWidget(fp_latch_chk)
+        fp_hint = QLabel("Ignores transpose & octaves")
+        fp_hint.setStyleSheet(f"color: {STATUS_FG}; font-style: italic;")
+        fp_lay.addWidget(fp_hint)
+        fp_lay.addStretch(1)
+        self._fp_pitch_box = fp_pitch_box
+        self._fp_note_spin = fp_note_spin
+        self._fp_ch_box = fp_ch_box
+        self._fp_latch_chk = fp_latch_chk
+        self._fp_flats = False
+        self._opt_index_by_aid["fixed_pitch"] = opts_stack.addWidget(fp_page)
+
+        # 8: strum_fret
+        sf_page = QWidget()
+        sf_lay = QHBoxLayout(sf_page)
+        sf_lay.setContentsMargins(0, 0, 0, 0)
+        sf_latch_chk = QCheckBox("Toggle mode (unchecked = Hold)")
+        sf_latch_chk.setChecked(True)
+        sf_latch_chk.toggled.connect(lambda _c: self._on_editor_change())
+        sf_lay.addWidget(sf_latch_chk)
+        sf_hint = QLabel(
+            "When active, chord keys fret silently without sounding until strummed."
+        )
+        sf_hint.setStyleSheet(f"color: {STATUS_FG}; font-style: italic;")
+        sf_lay.addWidget(sf_hint)
+        sf_lay.addStretch(1)
+        self._sf_latch_chk = sf_latch_chk
+        self._opt_index_by_aid["strum_fret"] = opts_stack.addWidget(sf_page)
+
         ed_lay.addWidget(opts_stack)
         root_lay.addWidget(editor)
 
@@ -406,6 +494,12 @@ class KeyRemapPanel:
                 ),
                 "freeze_cc": (
                     "Freeze CC: Locks active continuous CC values when pressed; release the CC keys, then press back near the locked level to resume."
+                ),
+                "strum_up": (
+                    "Strum (Low -> High): Strums currently held/fretted/sustained chord notes from lowest to highest pitch. Pressing faster strums faster and louder."
+                ),
+                "strum_down": (
+                    "Strum (High -> Low): Strums currently held/fretted/sustained chord notes from highest to lowest pitch. Pressing faster strums faster and louder."
                 ),
                 "pitch": "Plays this key's normal musical note in the Janko layout.",
                 "off": "Disables this key (does not send MIDI or type while armed).",
@@ -514,12 +608,34 @@ class KeyRemapPanel:
 
     @staticmethod
     def _parse_channel_ui(val: str) -> int | None:
-        if val.strip().lower() == "auto":
+        if val.strip().lower().startswith("auto"):
             return None
         try:
             return max(0, min(15, int(val) - 1))
         except ValueError:
             return None
+
+    def _on_fp_pitch_index_changed(self, idx: int) -> None:
+        if self._syncing or idx < 0 or idx > 127:
+            return
+        if self._fp_note_spin is not None and int(self._fp_note_spin.value()) != idx:
+            self._syncing = True
+            try:
+                self._fp_note_spin.setValue(idx)
+            finally:
+                self._syncing = False
+        self._on_editor_change()
+
+    def _on_fp_note_spin_changed(self, val: int) -> None:
+        if self._syncing or val < 0 or val > 127:
+            return
+        if self._fp_pitch_box is not None and self._fp_pitch_box.currentIndex() != val:
+            self._syncing = True
+            try:
+                self._fp_pitch_box.setCurrentIndex(val)
+            finally:
+                self._syncing = False
+        self._on_editor_change()
 
     def commit_pending(self) -> None:
         self._on_editor_change()
@@ -533,6 +649,34 @@ class KeyRemapPanel:
         self._show_option_frame(aid)
         if aid == "pitch":
             self._controller.set_key_remap(self._selected_vk, None)
+            return
+        if aid == "fixed_pitch":
+            prev = self._last_remaps.get(self._selected_vk)
+            if prev is None or prev.action != "fixed_pitch":
+                note = 60
+                try:
+                    snap = self._controller.overlay_snapshot()
+                    live = _live_midi(snap, self._selected_vk)
+                    if live is not None and 0 <= live <= 127:
+                        note = int(live)
+                except Exception:
+                    pass
+                self._syncing = True
+                try:
+                    self._fp_note_spin.setValue(note)
+                    self._fp_pitch_box.setCurrentIndex(note)
+                    self._fp_ch_box.setCurrentText("Auto")
+                    self._fp_latch_chk.setChecked(False)
+                finally:
+                    self._syncing = False
+            else:
+                note = int(self._fp_note_spin.value())
+            ch = self._parse_channel_ui(self._fp_ch_box.currentText())
+            latch = bool(self._fp_latch_chk.isChecked())
+            self._controller.set_key_remap(
+                self._selected_vk,
+                {"action": "fixed_pitch", "note": note, "channel": ch, "latch": latch},
+            )
             return
         if aid.startswith("oct_"):
             semi = int(aid.split("_", 1)[1]) * 12
@@ -557,10 +701,15 @@ class KeyRemapPanel:
                 self._syncing = True
                 try:
                     self._cc_spin.setValue(cc_num)
+                    self._cc_mode_box.setCurrentText(_CC_MODE_LABEL_BY_ID["continuous"])
                 finally:
                     self._syncing = False
             else:
                 cc_num = int(self._cc_spin.value())
+            cc_mode = _CC_MODE_ID_BY_LABEL.get(
+                self._cc_mode_box.currentText(), "continuous"
+            )
+            self._cc_curve_box.setEnabled(cc_mode == "continuous")
             ch = self._parse_channel_ui(self._cc_ch_box.currentText())
             inv = bool(self._cc_inv_chk.isChecked())
             curve = (
@@ -570,10 +719,28 @@ class KeyRemapPanel:
             )
             self._controller.set_key_remap(
                 self._selected_vk,
-                {"action": "cc", "cc": cc_num, "channel": ch, "invert": inv, "curve": curve},
+                {
+                    "action": "cc",
+                    "cc": cc_num,
+                    "cc_mode": cc_mode,
+                    "channel": ch,
+                    "invert": inv,
+                    "curve": curve,
+                },
             )
             return
         if aid == "pitch_bend":
+            prev = self._last_remaps.get(self._selected_vk)
+            if prev is None or prev.action != "pitch_bend":
+                self._syncing = True
+                try:
+                    self._pb_dir_box.setCurrentText("Up")
+                    self._pb_semi_spin.setValue(2.0)
+                    self._pb_ch_box.setCurrentText("1")
+                    self._pb_fixed_chk.setChecked(False)
+                    self._pb_curve_box.setCurrentText("Linear")
+                finally:
+                    self._syncing = False
             direction = "down" if self._pb_dir_box.currentText().strip().lower() == "down" else "up"
             semi_b = float(self._pb_semi_spin.value())
             ch = self._parse_channel_ui(self._pb_ch_box.currentText())
@@ -595,8 +762,24 @@ class KeyRemapPanel:
                 },
             )
             return
-        if aid in ("chord_slide", "legato_glide", "freeze_cc"):
+        if aid in ("chord_slide", "legato_glide", "freeze_cc", "strum_up", "strum_down"):
             self._controller.set_key_remap(self._selected_vk, {"action": aid})
+            return
+        if aid == "strum_fret":
+            prev = self._last_remaps.get(self._selected_vk)
+            if prev is None or prev.action != "strum_fret":
+                latch = True
+                self._syncing = True
+                try:
+                    self._sf_latch_chk.setChecked(True)
+                finally:
+                    self._syncing = False
+            else:
+                latch = bool(self._sf_latch_chk.isChecked())
+            self._controller.set_key_remap(
+                self._selected_vk,
+                {"action": "strum_fret", "latch": latch},
+            )
             return
         if aid == "velocity_set":
             self._controller.set_key_remap(
@@ -631,6 +814,7 @@ class KeyRemapPanel:
             snap.transpose,
             snap.scale_tonic_pc,
             snap.scale_mode,
+            snap.settings_sharps_as_flats,
             tuple(labels[key.vk] for key in KEYS),
         )
         if not force and sig == self._last_sig:
@@ -661,7 +845,10 @@ class KeyRemapPanel:
         elif sel_remap is None:
             status = f"Default ({cur_label})"
         else:
-            status = f"Remapped -> {remap_short_label(sel_remap)}"
+            status_tag = remap_short_label(
+                sel_remap, sharps_as_flats=snap.settings_sharps_as_flats
+            ).replace("\n", " ")
+            status = f"Remapped -> {status_tag}"
         if self._header_lbl is not None:
             self._header_lbl.setText(
                 f"Selected: {cap} (VK 0x{self._selected_vk:02X})   |   {status}"
@@ -670,6 +857,11 @@ class KeyRemapPanel:
         self._last_remaps = remaps
         self._syncing = True
         try:
+            flats = bool(snap.settings_sharps_as_flats)
+            if self._fp_pitch_box is not None and self._fp_flats != flats:
+                self._fp_flats = flats
+                for n in range(128):
+                    self._fp_pitch_box.setItemText(n, _pitch_choice_label(n, flats))
             if sel_remap is None:
                 aid = "pitch"
             elif sel_remap.action == "octave_shift":
@@ -695,6 +887,10 @@ class KeyRemapPanel:
                 elif sel_remap.action == "cc":
                     if not self._cc_spin.hasFocus():
                         self._cc_spin.setValue(int(sel_remap.cc))
+                    self._cc_mode_box.setCurrentText(
+                        _CC_MODE_LABEL_BY_ID.get(sel_remap.cc_mode, _CC_MODE_LABEL_BY_ID["continuous"])
+                    )
+                    self._cc_curve_box.setEnabled(sel_remap.cc_mode == "continuous")
                     self._cc_ch_box.setCurrentText(
                         "Auto" if sel_remap.channel is None else str(int(sel_remap.channel) + 1)
                     )
@@ -709,7 +905,7 @@ class KeyRemapPanel:
                     if not self._pb_semi_spin.hasFocus():
                         self._pb_semi_spin.setValue(float(sel_remap.semitones_bend))
                     self._pb_ch_box.setCurrentText(
-                        "Auto" if sel_remap.channel is None else str(int(sel_remap.channel) + 1)
+                        "Auto (MPE)" if sel_remap.channel is None else str(int(sel_remap.channel) + 1)
                     )
                     self._pb_fixed_chk.setChecked(bool(sel_remap.fixed_bend))
                     self._pb_curve_box.setCurrentText(
@@ -724,5 +920,17 @@ class KeyRemapPanel:
                     self._vel_row_box.setCurrentText(
                         _OCT_ROW_LABEL_BY_ID.get(sel_remap.target_rows, "Both rows")
                     )
+                elif sel_remap.action == "fixed_pitch":
+                    note = int(sel_remap.note)
+                    if not self._fp_note_spin.hasFocus():
+                        self._fp_note_spin.setValue(note)
+                    if not self._fp_pitch_box.hasFocus():
+                        self._fp_pitch_box.setCurrentIndex(note)
+                    self._fp_ch_box.setCurrentText(
+                        "Auto" if sel_remap.channel is None else str(int(sel_remap.channel) + 1)
+                    )
+                    self._fp_latch_chk.setChecked(bool(sel_remap.latch))
+                elif sel_remap.action == "strum_fret":
+                    self._sf_latch_chk.setChecked(bool(sel_remap.latch))
         finally:
             self._syncing = False

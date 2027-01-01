@@ -23,10 +23,10 @@ PROTECTED_VKS: frozenset[int] = frozenset()
 
 
 def default_key_remaps() -> dict[int, "KeyRemap"]:
-    """Default non-Hall-Effect remaps (PgUp/PgDn bend, Left legato_glide, RShift chord_slide, LCtrl/LAlt oct)."""
+    """Default non-Hall-Effect remaps (PgUp/PgDn Ch1 +-2 bend, Left legato_glide, RShift chord_slide, LCtrl/LAlt oct)."""
     return {
-        VK_PRIOR: KeyRemap(action="pitch_bend", direction="up"),
-        VK_NEXT: KeyRemap(action="pitch_bend", direction="down"),
+        VK_PRIOR: KeyRemap(action="pitch_bend", direction="up", semitones_bend=2.0, channel=0),
+        VK_NEXT: KeyRemap(action="pitch_bend", direction="down", semitones_bend=2.0, channel=0),
         VK_LEFT: KeyRemap(action="legato_glide"),
         VK_RSHIFT: KeyRemap(action="chord_slide"),
         VK_LCONTROL: KeyRemap(action="octave_shift", semitones=-12, target_rows="top"),
@@ -36,6 +36,7 @@ def default_key_remaps() -> dict[int, "KeyRemap"]:
 REMAP_ACTIONS = frozenset(
     {
         "pitch",
+        "fixed_pitch",
         "octave_shift",
         "sustain",
         "cc",
@@ -43,6 +44,9 @@ REMAP_ACTIONS = frozenset(
         "chord_slide",
         "legato_glide",
         "freeze_cc",
+        "strum_up",
+        "strum_down",
+        "strum_fret",
         "velocity_set",
         "velocity_delta",
         "off",
@@ -52,10 +56,21 @@ OCTAVE_SEMITONES = frozenset({-24, -12, 12, 24})
 OCTAVE_TARGET_ROWS = frozenset({"top", "bottom", "both"})
 SUSTAIN_TARGET_ROWS = frozenset({"both", "low", "high"})
 SUSTAIN_MODES = frozenset({"binary", "analog"})
+CC_MODES = frozenset({"continuous", "momentary", "toggle"})
 PITCH_DIRECTIONS = frozenset({"up", "down"})
 PITCH_CURVES = frozenset({"linear", "square"})
 
 _MINUS = "\u2212"
+_NOTE_NAMES_SHARP = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+_NOTE_NAMES_FLAT = ("C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B")
+
+
+def midi_note_name(midi: int, sharps_as_flats: bool = False) -> str:
+    """Format MIDI pitch (0..127); MIDI 60 is C3, matching common DAW note names."""
+    pitch = int(midi)
+    octave = pitch // 12 - 2
+    names = _NOTE_NAMES_FLAT if sharps_as_flats else _NOTE_NAMES_SHARP
+    return f"{names[pitch % 12]}{octave}"
 
 
 @dataclass(frozen=True)
@@ -63,10 +78,13 @@ class KeyRemap:
     """Custom MIDI or meta-control override for a single virtual-key code."""
 
     action: str
+    note: int = 60
+    latch: bool = False
     semitones: int = 0
     target_rows: str = "both"
     sustain_mode: str = "binary"
     cc: int = 11
+    cc_mode: str = "continuous"
     channel: int | None = None
     invert: bool = False
     direction: str = "up"
@@ -120,6 +138,14 @@ def parse_key_remap(raw: dict[str, Any] | None) -> KeyRemap | None:
     if action not in REMAP_ACTIONS:
         raise ValueError(f"Unknown key remap action: {action!r}")
 
+    if action == "fixed_pitch":
+        note = int(raw.get("note", 60))
+        if not 0 <= note <= 127:
+            raise ValueError(f"Fixed pitch MIDI note must be 0..127, got {note}")
+        ch = _parse_channel(raw.get("channel"))
+        latch = bool(raw.get("latch", False))
+        return KeyRemap(action="fixed_pitch", note=note, channel=ch, latch=latch)
+
     if action == "octave_shift":
         semi = int(raw.get("semitones", 12))
         if semi not in OCTAVE_SEMITONES:
@@ -147,7 +173,17 @@ def parse_key_remap(raw: dict[str, Any] | None) -> KeyRemap | None:
         curve = str(raw.get("curve", "linear")).strip().lower()
         if curve not in PITCH_CURVES:
             raise ValueError(f"CC curve must be linear/square, got {curve!r}")
-        return KeyRemap(action="cc", cc=cc, channel=ch, invert=inv, curve=curve)
+        cc_mode = str(raw.get("cc_mode", "continuous")).strip().lower()
+        if cc_mode not in CC_MODES:
+            raise ValueError(f"CC mode must be continuous/momentary/toggle, got {cc_mode!r}")
+        return KeyRemap(
+            action="cc",
+            cc=cc,
+            channel=ch,
+            invert=inv,
+            curve=curve,
+            cc_mode=cc_mode,
+        )
 
     if action == "pitch_bend":
         direction = str(raw.get("direction", "up")).strip().lower()
@@ -179,6 +215,16 @@ def parse_key_remap(raw: dict[str, Any] | None) -> KeyRemap | None:
     if action == "freeze_cc":
         return KeyRemap(action="freeze_cc")
 
+    if action == "strum_up":
+        return KeyRemap(action="strum_up")
+
+    if action == "strum_down":
+        return KeyRemap(action="strum_down")
+
+    if action == "strum_fret":
+        latch = bool(raw.get("latch", True))
+        return KeyRemap(action="strum_fret", latch=latch)
+
     if action == "velocity_set":
         vel = max(1, min(127, int(raw.get("velocity", 80))))
         return KeyRemap(action="velocity_set", velocity=vel)
@@ -199,6 +245,13 @@ def parse_key_remap(raw: dict[str, Any] | None) -> KeyRemap | None:
 
 def key_remap_to_dict(remap: KeyRemap) -> dict[str, Any]:
     """Serialize a KeyRemap into a minimal JSON-safe dict."""
+    if remap.action == "fixed_pitch":
+        return {
+            "action": "fixed_pitch",
+            "note": int(remap.note),
+            "channel": remap.channel,
+            "latch": bool(remap.latch),
+        }
     if remap.action == "octave_shift":
         return {
             "action": "octave_shift",
@@ -218,6 +271,7 @@ def key_remap_to_dict(remap: KeyRemap) -> dict[str, Any]:
             "channel": remap.channel,
             "invert": bool(remap.invert),
             "curve": remap.curve,
+            "cc_mode": remap.cc_mode,
         }
     if remap.action == "pitch_bend":
         return {
@@ -234,6 +288,12 @@ def key_remap_to_dict(remap: KeyRemap) -> dict[str, Any]:
         return {"action": "legato_glide"}
     if remap.action == "freeze_cc":
         return {"action": "freeze_cc"}
+    if remap.action == "strum_up":
+        return {"action": "strum_up"}
+    if remap.action == "strum_down":
+        return {"action": "strum_down"}
+    if remap.action == "strum_fret":
+        return {"action": "strum_fret", "latch": bool(remap.latch)}
     if remap.action == "velocity_set":
         return {"action": "velocity_set", "velocity": int(remap.velocity)}
     if remap.action == "velocity_delta":
@@ -287,8 +347,11 @@ def key_remaps_to_config(remaps: dict[int, KeyRemap]) -> dict[str, dict[str, Any
     return out
 
 
-def remap_short_label(remap: KeyRemap) -> str:
+def remap_short_label(remap: KeyRemap, *, sharps_as_flats: bool = False) -> str:
     """Short keycap label for the keyboard map and remap editor."""
+    if remap.action == "fixed_pitch":
+        tag = "(tgl)" if remap.latch else "(fix)"
+        return f"{midi_note_name(remap.note, sharps_as_flats)}\n{tag}"
     if remap.action == "octave_shift":
         octaves = remap.semitones // 12
         sign = f"{_MINUS}{abs(octaves)}" if octaves < 0 else f"+{octaves}"
@@ -302,6 +365,10 @@ def remap_short_label(remap: KeyRemap) -> str:
         )
         return f"{base} HE" if remap.sustain_mode == "analog" else base
     if remap.action == "cc":
+        if remap.cc_mode == "toggle":
+            return f"CC{int(remap.cc)}\n(tgl)"
+        if remap.cc_mode == "momentary":
+            return f"CC{int(remap.cc)}\n(mom)"
         return f"CC{int(remap.cc)}"
     if remap.action == "pitch_bend":
         return "bend \u2193" if remap.direction == "down" else "bend \u2191"
@@ -311,6 +378,12 @@ def remap_short_label(remap: KeyRemap) -> str:
         return "Glide"
     if remap.action == "freeze_cc":
         return "Freeze"
+    if remap.action == "strum_up":
+        return "Strum \u2191"
+    if remap.action == "strum_down":
+        return "Strum \u2193"
+    if remap.action == "strum_fret":
+        return "Fret\n(tgl)" if remap.latch else "Fret\n(hold)"
     if remap.action == "velocity_set":
         return f"V={int(remap.velocity)}"
     if remap.action == "velocity_delta":

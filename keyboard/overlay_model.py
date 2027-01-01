@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from key_remaps import midi_note_name
 from keymap import (
     VK_0,
     VK_1,
@@ -189,7 +190,6 @@ class OverlaySnapshot:
     settings_mpe: bool = False
     settings_mpe_pb_range: float = 48.0
     settings_channel_high_rows: int = 1
-    settings_space_sustain_both: bool = True
     settings_actuation_raw: int = 150
     settings_hall_scale_max: int = 800
     settings_stroke_max_ms: int = 200
@@ -204,6 +204,10 @@ class OverlaySnapshot:
     settings_legato_glide_finish_on_release: bool = True
     settings_freeze_cc_grace_ms: int = 30
     settings_freeze_cc_pickup_tolerance: int = 5
+    settings_strum_fast_ms: int = 10
+    settings_strum_slow_ms: int = 85
+    settings_strum_auto_fret_grace_ms: int = 100
+    settings_strum_silent_fret: bool = False
     settings_space_pedal_enabled: bool = True
     settings_space_pedal_invert: bool = False
     settings_overlay_always_on_top: bool = False
@@ -262,10 +266,7 @@ def make_snapshot(**overrides: object) -> OverlaySnapshot:
 
 def note_name(midi: int, sharps_as_flats: bool = False) -> str:
     """Format pitch spelling; MIDI 60 is C3, matching common DAW note names."""
-    pitch = int(midi)
-    octave = pitch // 12 - 2
-    names = _NOTE_FLATS if sharps_as_flats else _NOTE_NAMES
-    return f"{names[pitch % 12]}{octave}"
+    return midi_note_name(midi, sharps_as_flats)
 
 
 def octave_zone_semitones(
@@ -405,7 +406,9 @@ def modifier_labels(snapshot: OverlaySnapshot) -> dict[int, str]:
         for vk, raw in snapshot.key_remaps:
             remap = parse_key_remap(raw)
             if remap is not None:
-                labels[int(vk)] = remap_short_label(remap)
+                labels[int(vk)] = remap_short_label(
+                    remap, sharps_as_flats=snapshot.settings_sharps_as_flats
+                )
     return labels
 
 

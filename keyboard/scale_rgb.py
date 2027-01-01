@@ -29,6 +29,10 @@ COLOR_REMAP_META = (160, 70, 255)
 COLOR_REMAP_FREEZE = (210, 225, 255)
 COLOR_REMAP_SLIDE = (230, 40, 180)
 COLOR_REMAP_GLIDE = (255, 120, 210)
+COLOR_REMAP_FIXED_PITCH = (255, 190, 40)
+COLOR_REMAP_STRUM_UP = (0, 210, 170)
+COLOR_REMAP_STRUM_DOWN = (20, 180, 230)
+COLOR_REMAP_STRUM_FRET = (235, 130, 40)
 
 # 8-color palette for CC keys (indexed by cc % 8); avoids Green/Red/Cyan note colors.
 # Each entry: (led_rgb, overlay_fill, overlay_edge)
@@ -44,6 +48,10 @@ CC_COLOR_PALETTE: tuple[tuple[tuple[int, int, int], str, str], ...] = (
 )
 
 _ACTION_OVERLAY_COLORS: dict[str, tuple[str, str]] = {
+    "fixed_pitch": ("#4f3b12", "#f6bd60"),
+    "strum_up": ("#144d43", "#38d9a9"),
+    "strum_down": ("#164259", "#4dabf7"),
+    "strum_fret": ("#593314", "#ffa94d"),
     "freeze_cc": ("#334154", "#d6e8ff"),
     "chord_slide": ("#5a1e4a", "#ff66cc"),
     "legato_glide": ("#54234a", "#ff99e0"),
@@ -74,6 +82,14 @@ def remap_led_and_overlay_colors(
             cc_raw = remap.get("cc", 11)
         idx = int(cc_raw or 0) % len(CC_COLOR_PALETTE)
         return CC_COLOR_PALETTE[idx]
+    if action == "fixed_pitch":
+        return (COLOR_REMAP_FIXED_PITCH, *_ACTION_OVERLAY_COLORS["fixed_pitch"])
+    if action == "strum_up":
+        return (COLOR_REMAP_STRUM_UP, *_ACTION_OVERLAY_COLORS["strum_up"])
+    if action == "strum_down":
+        return (COLOR_REMAP_STRUM_DOWN, *_ACTION_OVERLAY_COLORS["strum_down"])
+    if action == "strum_fret":
+        return (COLOR_REMAP_STRUM_FRET, *_ACTION_OVERLAY_COLORS["strum_fret"])
     if action == "freeze_cc":
         return (COLOR_REMAP_FREEZE, *_ACTION_OVERLAY_COLORS["freeze_cc"])
     if action == "chord_slide":

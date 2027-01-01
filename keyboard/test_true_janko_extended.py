@@ -2,6 +2,7 @@
 
 from keymap import (
     VK_1,
+    VK_2,
     VK_A,
     VK_CAPITAL,
     VK_LSHIFT,
