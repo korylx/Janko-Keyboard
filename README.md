@@ -1,6 +1,6 @@
-# Linear QWERTY MIDI Controller (Windows)
+# Silt
 
-**[Download for Windows (`LinearQwertyMidi-setup.exe`)](https://github.com/korylx/Janko-Keyboard/releases/latest/download/LinearQwertyMidi-setup.exe)**
+**[Download for Windows (`Silt-setup.exe`)](https://github.com/korylx/Silt-Janko/releases/latest/download/Silt-setup.exe)**
 
 Turns a US QWERTY keyboard into an expressive Janko MIDI controller. **Windows only.**
 
@@ -8,10 +8,10 @@ Turns a US QWERTY keyboard into an expressive Janko MIDI controller. **Windows o
 
 ## Setup Instructions
 
-1. **Download & install:** Run **[LinearQwertyMidi-setup.exe](https://github.com/korylx/Janko-Keyboard/releases/latest/download/LinearQwertyMidi-setup.exe)** and launch **Linear QWERTY MIDI** (if Windows SmartScreen shows *"Windows protected your PC"*, click **More info → Run anyway**). Requires **64-bit Windows 11 25H2 or later** with Windows Update current. The app creates its own MIDI port; no separate loopback install is needed. Leave Windows MIDI in the normal Windows MIDI Services mode (not Legacy MIDI mode).
+1. **Download & install:** Run **[Silt-setup.exe](https://github.com/korylx/Silt-Janko/releases/latest/download/Silt-setup.exe)** and launch **Silt** (if Windows SmartScreen shows *"Windows protected your PC"*, click **More info → Run anyway**). Requires **64-bit Windows 11 25H2 or later** with Windows Update current. The app creates its own MIDI port; no separate loopback install is needed. Leave Windows MIDI in the normal Windows MIDI Services mode (not Legacy MIDI mode).
 2. **Arm / Disarm (`Ctrl+Shift+A`):** The app starts **armed** on launch (keys send MIDI instead of typing; during the first-launch Setup Guide it stays disarmed until you finish). Press **`Ctrl+Shift+A`** to **disarm** whenever you want to type normally.
 3. **Configure your DAW (Ableton Live, etc.):**
-   - Launch **Linear QWERTY MIDI** once so Windows can create the port. The port stays available when the app is closed. If the port is missing after a reboot, launch the app once before opening Ableton.
+   - Launch **Silt** once so Windows can create the port. The port stays available when the app is closed. If the port is missing after a reboot, launch the app once before opening Ableton.
    - Open your **DAW settings** via **Options → Settings… (`Ctrl+,`)** → **Link, Tempo & MIDI → Input Ports**:
 
    ![Ableton Live Options -> Settings](keyboard/docs/ableton_options_settings.png)

@@ -1,10 +1,10 @@
 ; Optional Inno Setup script (install after build.bat).
 ; Adjust Source paths if your repo layout differs.
 
-#define MyAppName "Linear QWERTY MIDI"
-#define MyAppVersion "1.5.2"
-#define MyAppPublisher "Linear QWERTY MIDI"
-#define MyAppExeName "LinearQwertyMidi.exe"
+#define MyAppName "Silt"
+#define MyAppVersion "1.5.3"
+#define MyAppPublisher "Silt"
+#define MyAppExeName "Silt.exe"
 
 [Setup]
 AppId={{8F2E9A1B-4C3D-4E5F-9A0B-1C2D3E4F5A6B}
@@ -14,13 +14,13 @@ DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 ; Beside this script; PyInstaller output stays keyboard\dist\
 OutputDir=.
-OutputBaseFilename=LinearQwertyMidi-setup
+OutputBaseFilename=Silt-setup
 Compression=lzma2
 SolidCompression=yes
 ArchitecturesInstallIn64BitMode=x64
 
 [Files]
-Source: "..\dist\LinearQwertyMidi\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
+Source: "..\dist\Silt\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

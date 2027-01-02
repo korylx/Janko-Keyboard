@@ -497,28 +497,75 @@ def _bundled_config_candidates() -> list[Path]:
     out.append(dev)
     seen: set[Path] = set()
     unique: list[Path] = []
-    for p in out:
-        key = p.resolve()
+    for candidate in out:
+        key = candidate.resolve()
         if key in seen:
             continue
         seen.add(key)
-        unique.append(p)
+        unique.append(candidate)
     return unique
 
 
-def resolve_config_path() -> Path:
-    """``config.json`` next to the exe (editable); seed from PyInstaller bundle on first run."""
+def _dir_is_writable(directory: Path) -> bool:
+    import os
+    import uuid
+
+    probe = directory / f".lq_write_test_{os.getpid()}_{uuid.uuid4().hex}"
+    try:
+        if not directory.is_dir():
+            return False
+        fd = os.open(probe, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        try:
+            os.close(fd)
+        finally:
+            try:
+                os.unlink(probe)
+            except OSError:
+                pass
+        return True
+    except OSError:
+        return False
+
+
+def _user_config_path() -> Path:
+    import os
+
+    root = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA")
+    base = Path(root) if root else Path.home() / "AppData" / "Local"
+    return base / "LinearQwertyMidi" / "config.json"
+
+
+def _seed_config(target: Path, sources: list[Path]) -> Path:
     import shutil
 
-    beside = app_base_dir() / "config.json"
-    if beside.is_file():
-        return beside
-    for bundled in _bundled_config_candidates():
-        if not bundled.is_file():
+    for src in sources:
+        if not src.is_file():
             continue
         try:
-            shutil.copy2(bundled, beside)
-            return beside
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, target)
+            return target
         except OSError:
-            return bundled
-    return beside
+            continue
+    for src in sources:
+        if src.is_file():
+            return src
+    return target
+
+
+def resolve_config_path() -> Path:
+    """Return writable ``config.json`` beside the exe, or per-user when install dir is read-only."""
+    beside = app_base_dir() / "config.json"
+    if not getattr(sys, "frozen", False) or _dir_is_writable(beside.parent):
+        if beside.is_file():
+            return beside
+        return _seed_config(beside, _bundled_config_candidates())
+
+    user_cfg = _user_config_path()
+    if user_cfg.is_file():
+        return user_cfg
+    sources: list[Path] = []
+    if beside.is_file():
+        sources.append(beside)
+    sources.extend(_bundled_config_candidates())
+    return _seed_config(user_cfg, sources)

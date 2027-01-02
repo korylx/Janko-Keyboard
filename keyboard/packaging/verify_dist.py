@@ -1,4 +1,4 @@
-"""Post-build checks for dist/LinearQwertyMidi (run on Windows after PyInstaller)."""
+"""Post-build checks for dist/Silt (run on Windows after PyInstaller)."""
 
 from __future__ import annotations
 
@@ -15,10 +15,10 @@ def _bundled_file(dist: Path, name: str) -> Path | None:
 
 def main() -> int:
     if len(sys.argv) < 2:
-        dist = Path(__file__).resolve().parent.parent / "dist" / "LinearQwertyMidi"
+        dist = Path(__file__).resolve().parent.parent / "dist" / "Silt"
     else:
         dist = Path(sys.argv[1])
-    exe = dist / "LinearQwertyMidi.exe"
+    exe = dist / "Silt.exe"
     errors: list[str] = []
     if not exe.is_file():
         errors.append(f"missing exe: {exe}")

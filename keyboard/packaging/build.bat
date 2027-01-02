@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions
 cd /d "%~dp0\.."
-echo Building Linear QWERTY MIDI (Windows Python only — not WSL)
+echo Building Silt (Windows Python only — not WSL)
 echo Working directory: %CD%
 echo.
 
@@ -63,40 +63,40 @@ if errorlevel 1 (
   goto :fail
 )
 
-if not exist "dist\LinearQwertyMidi\LinearQwertyMidi.exe" (
-  echo ERROR: Expected exe not found under dist\LinearQwertyMidi
+if not exist "dist\Silt\Silt.exe" (
+  echo ERROR: Expected exe not found under dist\Silt
   goto :fail
 )
-copy /Y "packaging\ship\config.json" "dist\LinearQwertyMidi\config.json" >nul
+copy /Y "packaging\ship\config.json" "dist\Silt\config.json" >nul
 echo Placed clean default config.json next to the exe.
-copy /Y "native\lq_midi\lq_midi.dll" "dist\LinearQwertyMidi\lq_midi.dll" >nul
+copy /Y "native\lq_midi\lq_midi.dll" "dist\Silt\lq_midi.dll" >nul
 if errorlevel 1 (
   echo ERROR: Failed to copy lq_midi.dll next to the exe.
   goto :fail
 )
-copy /Y "native\lq_midi\Windows.Devices.Midi2.dll" "dist\LinearQwertyMidi\Windows.Devices.Midi2.dll" >nul
+copy /Y "native\lq_midi\Windows.Devices.Midi2.dll" "dist\Silt\Windows.Devices.Midi2.dll" >nul
 if errorlevel 1 (
   echo ERROR: Failed to copy Windows.Devices.Midi2.dll next to the exe.
   goto :fail
 )
-copy /Y "native\lq_midi\Windows.Devices.Midi2.pri" "dist\LinearQwertyMidi\Windows.Devices.Midi2.pri" >nul
+copy /Y "native\lq_midi\Windows.Devices.Midi2.pri" "dist\Silt\Windows.Devices.Midi2.pri" >nul
 if errorlevel 1 (
   echo ERROR: Failed to copy Windows.Devices.Midi2.pri next to the exe.
   goto :fail
 )
-if exist "dist\LinearQwertyMidi\_internal" (
-  copy /Y "native\lq_midi\lq_midi.dll" "dist\LinearQwertyMidi\_internal\lq_midi.dll" >nul
-  copy /Y "native\lq_midi\Windows.Devices.Midi2.dll" "dist\LinearQwertyMidi\_internal\Windows.Devices.Midi2.dll" >nul
-  copy /Y "native\lq_midi\Windows.Devices.Midi2.pri" "dist\LinearQwertyMidi\_internal\Windows.Devices.Midi2.pri" >nul
+if exist "dist\Silt\_internal" (
+  copy /Y "native\lq_midi\lq_midi.dll" "dist\Silt\_internal\lq_midi.dll" >nul
+  copy /Y "native\lq_midi\Windows.Devices.Midi2.dll" "dist\Silt\_internal\Windows.Devices.Midi2.dll" >nul
+  copy /Y "native\lq_midi\Windows.Devices.Midi2.pri" "dist\Silt\_internal\Windows.Devices.Midi2.pri" >nul
 )
 echo Bundled lq_midi.dll and Windows MIDI Services runtime next to the exe.
 
-py -3 packaging\verify_dist.py dist\LinearQwertyMidi
+py -3 packaging\verify_dist.py dist\Silt
 if errorlevel 1 goto :fail
 
 echo.
 echo OK — built:
-echo   %CD%\dist\LinearQwertyMidi\LinearQwertyMidi.exe
+echo   %CD%\dist\Silt\Silt.exe
 echo Zip that whole folder for end users. No separate MIDI loopback install is required.
 echo Optional release installer: compile packaging\installer.iss with Inno Setup.
 goto :done
