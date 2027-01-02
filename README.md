@@ -83,20 +83,6 @@ A **Hall-Effect (HE) keyboard** uses magnetic sensors under each key instead of 
 </details>
 
 <details>
-<summary><strong>Default Keymap (extended_janko)</strong></summary>
-
-```
-` (hold)  1  2  3  4  5  6  7  8  9  0  -  =  Backspace   Bb2 C3  D3  E3  F#3 G#3 A#3 C4  D4  E4  F#4 G#4 A#4 C5
-Tab     q  w  e  r  t  y  u  i  o  p  [  ]  \           C#3 D#3 F3  G3  A3  B3  C#4 D#4 F4  G4  A4  B4  C#5 D#5
-Caps    a  s  d  f  g  h  j  k  l  ;  '  Enter           C4  D4  E4  F#4 G#4 A#4 C5  D5  E5  F#5 G#5 A#5  C6
-LShift  z  x  c  v  b  n  m  ,  .  /  RShift             C#4 D#4 F4  G4  A4  B4  C#5 D#5 F5  G5  A5  B5
-```
-
-Any key can be customized in **App settings → Remap keys**.
-
-</details>
-
-<details>
 <summary><strong>Troubleshooting (Caps Lock, Ghosting, Quitting)</strong></summary>
 
 - **Caps Lock / AutoHotkey:** Quit AutoHotkey scripts that force Caps Lock state or bind `CapsLock &` hotkeys before using this app. Arm/disarm is `Ctrl+Shift+A` (not Caps Lock).
