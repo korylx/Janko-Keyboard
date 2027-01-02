@@ -15,6 +15,8 @@ DefaultGroupName={#MyAppName}
 ; Beside this script; PyInstaller output stays keyboard\dist\
 OutputDir=.
 OutputBaseFilename=Silt-setup
+SetupIconFile=..\silt.ico
+UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2
 SolidCompression=yes
 ArchitecturesInstallIn64BitMode=x64

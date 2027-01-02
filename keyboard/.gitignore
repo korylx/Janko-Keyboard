@@ -37,8 +37,8 @@ Thumbs.db
 *.zip
 
 # Windows build artifacts (publish via GitHub Releases only)
-packaging/LinearQwertyMidi-setup.exe
-LinearQwertyMidi-setup.exe
+packaging/Silt-setup.exe
+Silt-setup.exe
 native/lq_midi/lq_midi.dll
 native/lq_midi/Windows.Devices.Midi2.dll
 native/lq_midi/Windows.Devices.Midi2.pri

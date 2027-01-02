@@ -10,8 +10,8 @@ from pathlib import Path
 
 MAXPNAMELEN = 32
 MMSYSERR_NOERROR = 0
-VIRTUAL_PORT_NAME = "Linear QWERTY MIDI"
-LOOPBACK_SEND_PORT_NAME = "Linear QWERTY Out"
+VIRTUAL_PORT_NAME = "Silt"
+LOOPBACK_SEND_PORT_NAME = "Silt Out"
 LEGACY_LOOPMIDI_PORT = "loopMIDI Port"
 MIN_WINDOWS_BUILD = 26200
 
@@ -166,7 +166,7 @@ def probe_windows_midi_services() -> None:
     global _midi_services_probe_succeeded
     if not windows_build_supported():
         raise RuntimeError(
-            "Linear QWERTY MIDI requires 64-bit Windows 11 25H2 or later."
+            "Silt requires 64-bit Windows 11 25H2 or later."
         )
     if _midi_services_probe_succeeded:
         return

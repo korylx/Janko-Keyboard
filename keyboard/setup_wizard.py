@@ -104,7 +104,7 @@ def show_setup_wizard(
     )
 
     dlg = QDialog(parent)
-    dlg.setWindowTitle("Linear QWERTY MIDI — Setup Guide")
+    dlg.setWindowTitle("Silt — Setup Guide")
     dlg.setMinimumWidth(520)
     lay = QVBoxLayout(dlg)
     lay.setSpacing(10)
@@ -135,6 +135,7 @@ def show_setup_wizard(
 
     for img_name, width in (
         ("ableton_options_settings.png", 360),
+        ("ableton_silt_midi.png", 460),
     ):
         img_path = _doc_image_path(img_name)
         if img_path is not None:
@@ -165,7 +166,7 @@ def show_setup_wizard(
     p3_lay.addWidget(p3_desc)
 
     project_link = QLabel(
-        '<a href="https://github.com/korylx/Janko-Keyboard">GitHub project page</a>'
+        '<a href="https://github.com/korylx/Silt-Janko">GitHub project page</a>'
     )
     project_link.setOpenExternalLinks(True)
     project_link.setStyleSheet(f"color: {MUTED_FG};")
@@ -183,9 +184,6 @@ def show_setup_wizard(
     finish_btn.setStyleSheet(f"color: {ARMED_FG}; font-weight: bold;")
     nav.addWidget(back_btn)
     nav.addStretch(1)
-    if first_launch:
-        stay_disarmed_btn = QPushButton("Finish (stay disarmed)")
-        nav.addWidget(stay_disarmed_btn)
     nav.addWidget(next_btn)
     nav.addWidget(finish_btn)
     lay.addLayout(nav)
@@ -205,11 +203,6 @@ def show_setup_wizard(
     next_btn.clicked.connect(
         lambda: (stack.setCurrentIndex(min(1, stack.currentIndex() + 1)), sync_nav())
     )
-
-    if first_launch:
-        stay_disarmed_btn.clicked.connect(
-            lambda: (result.__setitem__("value", "disarmed"), dlg.accept())
-        )
 
     def on_finish() -> None:
         if first_launch:

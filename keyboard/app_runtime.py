@@ -51,7 +51,7 @@ def log_startup_banner(
     else:
         emit(f"Opened {cfg['port']!r} (device {midi.device_id}), channel {midi.channel + 1}")
     emit("")
-    emit("Linear QWERTY MIDI — essential controls")
+    emit("Silt — essential controls")
     start_armed = bool(cfg.get("start_armed", True))
     emit(
         "  Ctrl+Shift+A      Arm / disarm "
@@ -532,7 +532,7 @@ def _user_config_path() -> Path:
 
     root = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA")
     base = Path(root) if root else Path.home() / "AppData" / "Local"
-    return base / "LinearQwertyMidi" / "config.json"
+    return base / "Silt" / "config.json"
 
 
 def _seed_config(target: Path, sources: list[Path]) -> Path:

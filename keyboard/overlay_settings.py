@@ -581,7 +581,7 @@ class SettingsWindow:
                 pass
 
         win = _Win(on_hide)
-        win.setWindowTitle("Linear QWERTY MIDI — Settings")
+        win.setWindowTitle("Silt — Settings")
         win.resize(920, 680)
         sx, sy, sw, sh = (None, None, 920, 680)
         try:
@@ -1330,9 +1330,9 @@ class SettingsWindow:
             self._armed_last = bool(armed)
             if self._win is not None:
                 self._win.setWindowTitle(
-                    "Linear QWERTY MIDI — Settings  [ARMED]"
+                    "Silt — Settings  [ARMED]"
                     if armed
-                    else "Linear QWERTY MIDI — Settings  [DISARMED]"
+                    else "Silt — Settings  [DISARMED]"
                 )
             if self._armed_badge is not None:
                 self._armed_badge.setText(

@@ -41,11 +41,11 @@ class ResolveConfigPathTests(unittest.TestCase):
 
     def test_frozen_readonly_dir_seeds_user_config_and_persists_first_run(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            install_dir = Path(tmp) / "Program Files" / "Linear QWERTY MIDI"
+            install_dir = Path(tmp) / "Program Files" / "Silt"
             install_dir.mkdir(parents=True)
             shipped = install_dir / "config.json"
             shipped.write_text(
-                json.dumps({"first_run_initialized": False, "port": "Linear QWERTY MIDI"})
+                json.dumps({"first_run_initialized": False, "port": "Silt"})
                 + "\n",
                 encoding="utf-8",
             )
@@ -57,7 +57,7 @@ class ResolveConfigPathTests(unittest.TestCase):
                 mock.patch.dict("os.environ", {"LOCALAPPDATA": str(local_appdata)}),
             ):
                 first = app_runtime.resolve_config_path()
-                expected = local_appdata / "LinearQwertyMidi" / "config.json"
+                expected = local_appdata / "Silt" / "config.json"
                 self.assertEqual(first, expected)
                 self.assertTrue(first.is_file())
                 data = json.loads(first.read_text(encoding="utf-8"))
@@ -81,7 +81,7 @@ class ResolveConfigPathTests(unittest.TestCase):
             self.skipTest("Windows-only Program Files check")
         import time
 
-        target = Path(r"C:\Program Files\Linear QWERTY MIDI")
+        target = Path(r"C:\Program Files\Silt")
         if not target.is_dir():
             self.skipTest("App not installed in Program Files")
         t0 = time.monotonic()
@@ -92,7 +92,7 @@ class ResolveConfigPathTests(unittest.TestCase):
 
     def test_frozen_readonly_dir_falls_back_to_bundled_when_beside_missing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            install_dir = Path(tmp) / "Program Files" / "Linear QWERTY MIDI"
+            install_dir = Path(tmp) / "Program Files" / "Silt"
             install_dir.mkdir(parents=True)
             bundled = Path(tmp) / "_internal" / "config.json"
             bundled.parent.mkdir(parents=True)
@@ -108,7 +108,7 @@ class ResolveConfigPathTests(unittest.TestCase):
                 mock.patch.dict("os.environ", {"LOCALAPPDATA": str(local_appdata)}),
             ):
                 resolved = app_runtime.resolve_config_path()
-                self.assertEqual(resolved, local_appdata / "LinearQwertyMidi" / "config.json")
+                self.assertEqual(resolved, local_appdata / "Silt" / "config.json")
                 self.assertTrue(resolved.is_file())
 
 

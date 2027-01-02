@@ -328,12 +328,12 @@ class OverlaySnapshotHighlightTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "config.json"
-            save_config(path, {"port": "Linear QWERTY MIDI", "debug": False})
+            save_config(path, {"port": "Silt", "debug": False})
             self.assertTrue(path.exists())
             self.assertFalse((Path(directory) / ".config.json.tmp").exists())
             self.assertEqual(
                 json.loads(path.read_text(encoding="utf-8"))["port"],
-                "Linear QWERTY MIDI",
+                "Silt",
             )
 
         ctl = self._minimal_controller()

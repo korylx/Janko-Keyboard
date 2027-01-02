@@ -1,4 +1,4 @@
-// Linear QWERTY MIDI — Windows MIDI Services loopback host.
+// Silt — Windows MIDI Services loopback host.
 // Built with MSVC + C++/WinRT against Windows.Devices.Midi2.
 // The loopback belongs to Windows, so closing this app does not remove the DAW port.
 
@@ -28,13 +28,13 @@ using namespace winrt::Windows::Devices::Midi2::Transports::Loopback;
 
 namespace {
 
-constexpr wchar_t kDeviceName[] = L"Linear QWERTY MIDI";
-constexpr wchar_t kSendName[] = L"Linear QWERTY Out";
-constexpr wchar_t kDescription[] = L"QWERTY MIDI controller";
-constexpr wchar_t kSessionName[] = L"Linear QWERTY MIDI";
-constexpr wchar_t kBasicUniqueId[] = L"linearqwertymidi";
-constexpr wchar_t kUniqueIdA[] = L"linearqwertymidia";
-constexpr wchar_t kUniqueIdB[] = L"linearqwertymidib";
+constexpr wchar_t kDeviceName[] = L"Silt";
+constexpr wchar_t kSendName[] = L"Silt Out";
+constexpr wchar_t kDescription[] = L"Silt Janko MIDI controller";
+constexpr wchar_t kSessionName[] = L"Silt";
+constexpr wchar_t kBasicUniqueId[] = L"siltmidi";
+constexpr wchar_t kUniqueIdA[] = L"siltmidia";
+constexpr wchar_t kUniqueIdB[] = L"siltmidib";
 
 std::mutex g_mu;
 std::wstring g_last_error;
@@ -147,7 +147,7 @@ bool ensure_service()
 {
     if (!windows_build_ok())
     {
-        set_error(L"Linear QWERTY MIDI requires 64-bit Windows 11 25H2 or later.");
+        set_error(L"Silt requires 64-bit Windows 11 25H2 or later.");
         return false;
     }
     if (!ensure_apartment())
@@ -314,7 +314,7 @@ winrt::hstring ensure_basic_loopback()
             entry = find_basic_loopback();
             if (!entry)
             {
-                std::wstring message = L"Could not create the Linear QWERTY MIDI loopback.";
+                std::wstring message = L"Could not create the Silt loopback.";
                 if (response && !response.ErrorMessage().empty())
                 {
                     message += L" ";
@@ -333,7 +333,7 @@ winrt::hstring ensure_basic_loopback()
     }
     if (!entry || entry.EndpointDeviceId().empty())
     {
-        set_error(L"Linear QWERTY MIDI loopback has no endpoint id.");
+        set_error(L"Silt loopback has no endpoint id.");
         return {};
     }
     return entry.EndpointDeviceId();
@@ -449,7 +449,7 @@ winrt::hstring ensure_pair_loopback()
             entry = find_pair_loopback();
             if (!entry)
             {
-                std::wstring message = L"Could not create the Linear QWERTY MIDI loopback.";
+                std::wstring message = L"Could not create the Silt loopback.";
                 if (response && !response.ErrorMessage().empty())
                 {
                     message += L" ";
@@ -468,7 +468,7 @@ winrt::hstring ensure_pair_loopback()
     }
     if (!entry || !entry.EndpointA() || entry.EndpointA().EndpointDeviceId().empty())
     {
-        set_error(L"Linear QWERTY MIDI loopback has no send endpoint.");
+        set_error(L"Silt loopback has no send endpoint.");
         return {};
     }
     return entry.EndpointA().EndpointDeviceId();
@@ -589,14 +589,14 @@ extern "C" int lq_midi_open(void)
         g_connection = g_session.CreateEndpointConnection(endpointId);
         if (!g_connection)
         {
-            set_error(L"Could not connect to the Linear QWERTY MIDI loopback.");
+            set_error(L"Could not connect to the Silt loopback.");
             close_locked();
             return 1;
         }
 
         if (!g_connection.Open())
         {
-            set_error(L"Could not open the Linear QWERTY MIDI loopback connection.");
+            set_error(L"Could not open the Silt loopback connection.");
             close_locked();
             return 1;
         }
@@ -617,7 +617,7 @@ extern "C" int lq_midi_send_short(uint32_t packed_short_msg)
     std::lock_guard<std::mutex> lock(g_mu);
     if (!g_open || !g_connection)
     {
-        set_error(L"Linear QWERTY MIDI device is not open.");
+        set_error(L"Silt MIDI device is not open.");
         return 1;
     }
     try

@@ -2,7 +2,7 @@
 
 Usage (from Windows Python in the keyboard folder):
     python mpe_bend_probe.py
-    python mpe_bend_probe.py --port "Linear QWERTY MIDI" --range 48
+    python mpe_bend_probe.py --port "Silt" --range 48
     python mpe_bend_probe.py --rpn   # also send RPN 0 pitch-bend sensitivity
 """
 

@@ -17,14 +17,14 @@ def load_config() -> dict:
     if not path.is_file():
         raise FileNotFoundError(
             f"config.json not found at {path}\n"
-            "Place config.json next to LinearQwertyMidi.exe, or reinstall from a full build zip."
+            "Place config.json next to Silt.exe, or reinstall from a full build zip."
         )
     with path.open(encoding="utf-8") as f:
         return json.load(f)
 
 
 def _parse_args(argv: list[str]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Linear QWERTY MIDI controller")
+    parser = argparse.ArgumentParser(description="Silt Janko MIDI controller")
     parser.add_argument(
         "--console",
         action="store_true",
@@ -169,7 +169,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if not windows_build_supported():
         print(
-            "Linear QWERTY MIDI requires 64-bit Windows 11 25H2 or later.",
+            "Silt requires 64-bit Windows 11 25H2 or later.",
             file=sys.stderr,
         )
         return 1

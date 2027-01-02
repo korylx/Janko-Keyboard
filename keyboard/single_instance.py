@@ -7,7 +7,7 @@ from ctypes import wintypes
 
 
 _ERROR_ALREADY_EXISTS = 183
-_MUTEX_NAME = r"Local\LinearQwertyMidi.SingleInstance"
+_MUTEX_NAME = r"Local\Silt.SingleInstance"
 _mutex_handle: wintypes.HANDLE | None = None
 
 
@@ -37,10 +37,10 @@ def acquire_single_instance() -> bool:
 
 
 def notify_instance_running(*, console: bool = False) -> None:
-    message = "Linear QWERTY MIDI is already running."
+    message = "Silt is already running."
     if console:
         print(message)
         return
 
     user32 = ctypes.WinDLL("user32", use_last_error=True)
-    user32.MessageBoxW(None, message, "Linear QWERTY MIDI", 0x40)
+    user32.MessageBoxW(None, message, "Silt", 0x40)

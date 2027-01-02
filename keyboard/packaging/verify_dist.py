@@ -34,9 +34,9 @@ def main() -> int:
                 errors.append(
                     "shipped config.json must have first_run_initialized=false"
                 )
-            if parsed.get("port") != "Linear QWERTY MIDI":
+            if parsed.get("port") != "Silt":
                 errors.append(
-                    "shipped config.json must default port to 'Linear QWERTY MIDI'"
+                    "shipped config.json must default port to 'Silt'"
                 )
         except Exception as exc:
             errors.append(f"invalid config.json: {exc}")
@@ -60,9 +60,11 @@ def main() -> int:
             "checkmark.svg",
             "arrow_up.svg",
             "arrow_down.svg",
+            "silt.ico",
             "remap_presets/Hall-Effect Default.json",
             "remap_presets/Non-Hall Effect default.json",
             "docs/ableton_options_settings.png",
+            "docs/ableton_silt_midi.png",
         ):
             asset_path = internal / asset
             if not asset_path.is_file():

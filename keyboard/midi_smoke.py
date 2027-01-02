@@ -1,4 +1,4 @@
-"""Windows smoke path for the Linear QWERTY MIDI loopback.
+"""Windows smoke path for the Silt MIDI loopback.
 
 Run from the keyboard folder with Windows Python after building the native DLL:
 
@@ -8,7 +8,7 @@ Run from the keyboard folder with Windows Python after building the native DLL:
 This opens the app port, sends a short note on/off, then closes the sender.
 The Windows loopback stays in place after close.
 Ableton MPE verification is manual: enable Track, Remote, and MPE on
-'Linear QWERTY MIDI'.
+'Silt'.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ def main() -> int:
         print("Sent note, sustain, and centered pitch bend.")
     finally:
         midi.close()
-    print("Closed the sender. Linear QWERTY MIDI stays available.")
+    print("Closed the sender. Silt stays available.")
     return 0
 
 

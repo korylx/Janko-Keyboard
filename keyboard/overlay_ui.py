@@ -210,8 +210,10 @@ class AppWindow:
                 pass
 
     def _mainloop(self) -> None:
+        from pathlib import Path
         import sys
         from PySide6.QtCore import QEvent, QObject, QTimer, Qt
+        from PySide6.QtGui import QIcon
         from PySide6.QtWidgets import (
             QApplication,
             QCheckBox,
@@ -239,6 +241,10 @@ class AppWindow:
         ):
             app.setEffectEnabled(fx, False)
         app.setStyleSheet(DARK_QSS)
+        _base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+        _icon_path = _base / "silt.ico"
+        if _icon_path.is_file():
+            app.setWindowIcon(QIcon(str(_icon_path)))
 
         class _OverlayRoot(QWidget):
             def __init__(self, on_close_cb: Callable[[], None]) -> None:
@@ -266,7 +272,7 @@ class AppWindow:
             app.quit()
 
         root = _OverlayRoot(handle_close)
-        root.setWindowTitle("Linear QWERTY MIDI")
+        root.setWindowTitle("Silt")
         gx, gy, gw, gh = (None, None, 980, 520)
         try:
             gx, gy, gw, gh = self._controller.overlay_geometry()

@@ -1,4 +1,4 @@
-# Silt
+# <img src="keyboard/docs/silt_icon.png" alt="Silt" width="32" align="absmiddle" /> Silt
 
 **[Download for Windows (`Silt-setup.exe`)](https://github.com/korylx/Silt-Janko/releases/latest/download/Silt-setup.exe)**
 
@@ -16,7 +16,10 @@ Turns a US QWERTY keyboard into an expressive Janko MIDI controller. **Windows o
 
    ![Ableton Live Options -> Settings](keyboard/docs/ableton_options_settings.png)
 
-   - Find **`Linear QWERTY MIDI`** under **Input Ports** and enable **Track**, **Remote**, and **MPE**. If **`Linear QWERTY Out`** also appears, leave that port off.
+   - Find **`Silt`** under **Input Ports** and enable **Track**, **Remote**, and **MPE**. If **`Silt Out`** also appears, leave that port off.
+
+   ![Ableton Live Input Ports — enable Track, Remote, and MPE on Silt](keyboard/docs/ableton_silt_midi.png)
+
    - Some instruments/plugins may also require enabling **MPE** in their own settings.
 4. **Show / hide map (`Ctrl+Shift+M`):** Press **`Ctrl+Shift+M`** at any time to toggle the live keyboard map window.
 

@@ -7,7 +7,7 @@ from typing import Any
 
 SETTINGS_DEFAULTS: dict[str, dict[str, Any]] = {
     "MIDI": {
-        "port": "Linear QWERTY MIDI", "channel": 0, "dual_channel": False,
+        "port": "Silt", "channel": 0, "dual_channel": False,
         "high_rows": 1, "mpe": True, "mpe_pb_range": 48,
     },
     "Window": {"always_on_top": False, "start_armed": True, "sharps_as_flats": True},
